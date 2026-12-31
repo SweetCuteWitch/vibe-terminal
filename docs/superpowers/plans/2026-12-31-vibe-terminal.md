@@ -47,7 +47,8 @@ src/VibeTerminal.Core/                     (classlib, net10.0-windows)
   Terminal/NativeMethods.cs                 P/Invoke ConPTY, процессы, Job Object
   Terminal/ConPtySession.cs                 процесс шелла в псевдоконсоли
   Terminal/ShellResolver.cs                 выбор шелла
-  Activity/ActivityTracker.cs               состояние индикатора вкладки
+  Claude/*                                  статус Claude по хукам, установщик хуков, pipe-сервер
+src/VibeTerminal.Hook/                     (console exe) пересылает события хуков в приложение
   Input/AppCommand.cs, Input/HotkeyMap.cs   сочетание → команда
   Monitor/ProcessSnapshot.cs                Toolhelp32: pid/parent/имя
   Monitor/ProcessTree.cs                    потомки, агрегирование
@@ -223,45 +224,93 @@ Changed_raised_on_each_mutation
 
 ---
 
-### Task 4: Индикатор активности и карта горячих клавиш
+### Task 4: Статус Claude и карта горячих клавиш
+
+> Переписано после нового требования пользователя: статус берётся из хуков Claude Code, эвристики по выводу нет.
 
 **Files:**
-- Create: `src/VibeTerminal.Core/Activity/ActivityTracker.cs`, `src/VibeTerminal.Core/Input/AppCommand.cs`, `src/VibeTerminal.Core/Input/HotkeyMap.cs`
-- Test: `tests/VibeTerminal.Core.Tests/ActivityTrackerTests.cs`, `HotkeyMapTests.cs`
+- Create: `src/VibeTerminal.Core/Claude/ClaudeStatus.cs`, `src/VibeTerminal.Core/Claude/HookEvent.cs`, `src/VibeTerminal.Core/Input/AppCommand.cs`, `src/VibeTerminal.Core/Input/HotkeyMap.cs`
+- Test: `tests/VibeTerminal.Core.Tests/ClaudeStatusTrackerTests.cs`, `HookEventTests.cs`, `HotkeyMapTests.cs`
 
 **Interfaces:**
 - Produces:
-  - `enum ActivityState { None, Active, Attention }`
-  - `sealed class ActivityTracker(TimeSpan quietAfter)` (в приложении `TimeSpan.FromSeconds(3)`)
-    - `void OnOutput(string data, DateTime now)` — если `IsViewed` — ничего не меняет; иначе `Active`; если `data` содержит `'\a'` — сразу `Attention`.
-    - `void Tick(DateTime now)` — `Active` и `now - lastOutput >= quietAfter` → `Attention`.
-    - `bool IsViewed { get; set; }` — установка в `true` сбрасывает в `None`.
-    - `ActivityState State { get; }`, `event Action? StateChanged`
-  - Агрегирование для вкладки проекта: `static ActivityState ActivityTracker.Combine(IEnumerable<ActivityState>)` — `Attention` > `Active` > `None`.
+  - `enum ClaudeStatus { None, Working, Attention }`
+  - `sealed record HookEvent(string Session, string Event, string? AgentId, string? NotificationType)`; `static HookEvent? HookEvent.Parse(string line)` — строка JSON `{"session":..,"event":..,"agent_id":..,"notification_type":..}` (формат, который шлёт `VibeTerminal.Hook.exe`, Task 4b); мусор → `null`.
+  - `sealed class ClaudeStatusTracker`
+    - `void Apply(HookEvent e)`: `UserPromptSubmit` → основной агент работает, ожидание снято; `SubagentStart` → добавить `AgentId` в множество; `SubagentStop` → удалить; `Stop` → основной агент не работает; `Notification` → «ждёт» (флаг `Waiting`); `SessionEnd` → полный сброс в `None`.
+    - `void OnUserInput()` — если `Waiting`: снять флаг; если основной агент был в работе — снова `Working`.
+    - `void Reset()` — как `SessionEnd` (вызывается, когда у шелла не осталось дочерних процессов).
+    - `bool IsViewed { get; set; }` — установка `true` снимает «закончил» (не «ждёт»).
+    - `ClaudeStatus Status` — `Working`, если (основной работает И не `Waiting`) ИЛИ есть субагенты; иначе `Attention`, если `Waiting` или есть непросмотренное «закончил»; иначе `None`. «Закончил» ставится при переходе `Working` → не-`Working`, только если `!IsViewed`.
+    - `event Action<ClaudeStatus, ClaudeStatus>? StatusChanged` (old, new); `bool WaitingForPermission` (для текста уведомления).
+  - `static ClaudeStatus ClaudeStatusTracker.Combine(IEnumerable<ClaudeStatus>)` — `Working` > `Attention` > `None`.
   - `enum AppCommand { None, SwitchProject1…SwitchProject9 (последовательно), NewProject, CloseProject, ReopenProject, NewTerminal, CloseTerminal, NextTerminal, PrevTerminal, OpenSettings, Copy, Paste }`
   - `static class HotkeyMap { static AppCommand Resolve(int virtualKey, bool ctrl, bool shift, bool alt, bool hasSelection); }`
-    - Ctrl+`'1'..'9'` (0x31–0x39, также NumPad 0x61–0x69) → SwitchProjectN; Ctrl+N (0x4E) → NewProject; Ctrl+Shift+W (0x57) → CloseProject; Ctrl+Shift+T (0x54) → ReopenProject; Ctrl+Shift+N → NewTerminal; Ctrl+W → CloseTerminal; Ctrl+Tab (0x09) → NextTerminal; Ctrl+Shift+Tab → PrevTerminal; Ctrl+`,` (0xBC) → OpenSettings; Ctrl+C (0x43) → `Copy` только если `hasSelection`, иначе `None`; Ctrl+V (0x56) → Paste. Любое сочетание с Alt → `None`. Всё остальное → `None` (уходит в терминал).
+    - Ctrl+`'1'..'9'` (0x31–0x39, также NumPad 0x61–0x69) → SwitchProjectN; Ctrl+N (0x4E) → NewProject; Ctrl+Shift+W (0x57) → CloseProject; Ctrl+Shift+T (0x54) → ReopenProject; Ctrl+Shift+N → NewTerminal; Ctrl+W → CloseTerminal; Ctrl+Tab (0x09) → NextTerminal; Ctrl+Shift+Tab → PrevTerminal; Ctrl+`,` (0xBC) → OpenSettings; Ctrl+C (0x43) → `Copy` только если `hasSelection`, иначе `None`; Ctrl+V (0x56) → Paste. Любое сочетание с Alt → `None`. Всё остальное → `None`.
 
 - [ ] **Step 1: Падающие тесты**
 
 ```csharp
-// ActivityTracker, quietAfter = 3s, t0 = фиксированная дата
-Output_when_not_viewed_sets_active
-Quiet_for_3s_sets_attention               // OnOutput(t0); Tick(t0+2.9s) → Active; Tick(t0+3s) → Attention
-New_output_after_attention_goes_active    // поведение: снова Active
-Bel_sets_attention_immediately            // OnOutput("\a", t0) → Attention
-Viewing_resets_and_suppresses             // IsViewed=true → None; OnOutput → остаётся None
-Combine_prefers_attention
+// ClaudeStatusTracker
+Prompt_submit_sets_working
+Stop_when_not_viewed_sets_attention
+Stop_when_viewed_sets_none
+Subagents_keep_working_after_main_stop   // Prompt, SubagentStart(a1), Stop → Working; SubagentStop(a1) → Attention
+Two_subagents_need_both_stops
+Notification_sets_attention_and_input_resumes_working // Prompt, Notification → Attention, WaitingForPermission; OnUserInput → Working
+Viewing_clears_finished_but_not_waiting
+Session_end_resets_everything
+StatusChanged_reports_old_and_new
+Combine_prefers_working
+// HookEvent
+Parse_reads_fields / Parse_garbage_returns_null
 // HotkeyMap
-[Theory] Ctrl_digits_switch_projects       // (0x31..0x39) → SwitchProject1..9
-Ctrl_C_copies_only_with_selection          // hasSelection false → None; true → Copy
-Ctrl_Shift_T_reopens, Ctrl_N_new_project, Ctrl_Shift_N_new_terminal, Ctrl_W_closes_terminal, Ctrl_Shift_W_closes_project
-Alt_combinations_pass_through              // Ctrl+Alt+1 → None
-Plain_letters_pass_through                 // 0x41 без модификаторов → None
+[Theory] Ctrl_digits_switch_projects; Ctrl_C_copies_only_with_selection; Ctrl_Shift_T_reopens; Ctrl_N_new_project;
+Ctrl_Shift_N_new_terminal; Ctrl_W_closes_terminal; Ctrl_Shift_W_closes_project; Alt_combinations_pass_through; Plain_letters_pass_through
 ```
 
 - [ ] **Step 2: FAIL.** - [ ] **Step 3: Реализовать.** - [ ] **Step 4: PASS.**
-- [ ] **Step 5: Commit** — `feat: activity tracker and hotkey map`
+- [ ] **Step 5: Commit** — `feat: claude status tracker and hotkey map`
+
+---
+
+### Task 4b: Хуки Claude Code — помощник, установщик, канал в приложение
+
+**Files:**
+- Create: `src/VibeTerminal.Hook/VibeTerminal.Hook.csproj` (console, net10.0-windows, `InvariantGlobalization`, ссылка на Core не нужна), `src/VibeTerminal.Hook/Program.cs`
+- Create: `src/VibeTerminal.Core/Claude/ClaudeHooksInstaller.cs`, `src/VibeTerminal.Core/Claude/HookPipeServer.cs`
+- Modify: `src/VibeTerminal/VibeTerminal.csproj` — собирать Hook и копировать `VibeTerminal.Hook.exe` (+dll/runtimeconfig) рядом с `VibeTerminal.exe`.
+- Test: `tests/VibeTerminal.Core.Tests/ClaudeHooksInstallerTests.cs`, `HookPipeTests.cs`
+
+**Interfaces:**
+- Produces:
+  - Константы `HookEnv.SessionVar = "VIBE_TERMINAL_SESSION"`, `HookEnv.PipeVar = "VIBE_TERMINAL_PIPE"` (в Core, `Claude/HookEnv.cs`). Имя pipe: `vibeterminal-<pid приложения>`.
+  - `VibeTerminal.Hook.exe`: читает stdin целиком; если нет `VIBE_TERMINAL_SESSION` или `VIBE_TERMINAL_PIPE` — выход 0; иначе из JSON берёт `hook_event_name`, `agent_id`, `notification_type`, шлёт одну строку `{"session":..,"event":..,"agent_id":..,"notification_type":..}\n` в pipe (connect timeout 200 мс); любые ошибки глотаются; всегда код 0.
+  - `sealed class HookPipeServer : IDisposable` — `HookPipeServer(string pipeName)`; `event Action<HookEvent>? EventReceived` (фоновый поток); несколько одновременных клиентов (`NamedPipeServerStream.MaxAllowedServerInstances`, цикл accept).
+  - `static class ClaudeHooksInstaller`
+    - `static readonly string[] Events = ["UserPromptSubmit","SubagentStart","SubagentStop","Stop","Notification","SessionEnd"]`
+    - `static string Install(string settingsPath, string hookExePath, DateTime now)` — читает JSON (`JsonNode`; файла нет → `{}`), делает копию `settingsPath + ".vibe-backup-" + now:yyyyMMdd-HHmmss` (если файл был), для каждого события удаляет из `hooks.<Event>` все группы, где есть команда со строкой `VibeTerminal.Hook`, и добавляет `{"hooks":[{"type":"command","command":"\"<hookExePath>\""}]}`; остальное не трогает; пишет атомарно; возвращает путь копии (или `""`).
+    - `static void Uninstall(string settingsPath)` — убирает только наши группы; пустые массивы событий удаляет.
+    - `static bool IsInstalled(string settingsPath, string hookExePath)` — для всех `Events` есть наша команда с этим путём.
+    - `static string DefaultSettingsPath` = `%USERPROFILE%\.claude\settings.json`.
+
+- [ ] **Step 1: Падающие тесты**
+
+```csharp
+Install_into_missing_file_creates_all_events
+Install_preserves_foreign_hooks_and_keys      // в файле есть "model" и чужой Stop-хук → оба остаются, наш добавлен
+Install_twice_does_not_duplicate              // повторная установка с новым путём → ровно одна наша группа на событие, путь новый
+Install_makes_backup_when_file_exists
+Uninstall_removes_only_ours
+IsInstalled_false_when_path_differs
+Pipe_roundtrip                                // HookPipeServer("vt-test-<guid>") + клиент пишет строку → EventReceived с теми же полями
+Hook_exe_without_env_exits_zero_fast          // запуск собранного VibeTerminal.Hook.exe без переменных, stdin "{}" → код 0 за < 2 с
+Hook_exe_forwards_event                       // с переменными на тестовый pipe, stdin {"hook_event_name":"Stop"} → сервер получил Event "Stop"
+```
+
+- [ ] **Step 2: FAIL.** - [ ] **Step 3: Реализовать.** - [ ] **Step 4: PASS.**
+- [ ] **Step 5: Ручная проверка** (после Task 6): установить хуки на копию — нет, на реальный файл только через кнопку в приложении (Task 7).
+- [ ] **Step 6: Commit** — `feat: claude code hooks helper, installer and pipe server`
 
 ---
 
@@ -307,23 +356,23 @@ SampleProcesses_current_process_has_working_set // pids = {Environment.ProcessId
 - Modify: `src/VibeTerminal/App.xaml.cs`, `src/VibeTerminal/MainWindow.xaml(.cs)` (заменить временное окно)
 
 **Interfaces:**
-- Consumes: `ConPtyConnection`, `ConPtySession` (Task 1); `ProjectStore`, `SettingsStore`, `ShellResolver` (Task 2); `ProjectList` (Task 3); `ActivityTracker`, `HotkeyMap`, `AppCommand` (Task 4); `ProcessSnapshot`, `ProcessTree.HasActiveChildren` (Task 5).
+- Consumes: `ConPtyConnection`, `ConPtySession` (Task 1); `ProjectStore`, `SettingsStore`, `ShellResolver` (Task 2); `ProjectList` (Task 3); `ClaudeStatusTracker`, `HotkeyMap`, `AppCommand` (Task 4); `HookPipeServer`, `HookEnv` (Task 4b); `ProcessSnapshot`, `ProcessTree.HasActiveChildren` (Task 5).
 - Produces:
-  - `sealed class TerminalSession : IDisposable` — `TerminalSession(string shellCommand, string workingDirectory)`; `TerminalControl Control`; `ActivityTracker Activity`; `ConPtySession? Pty`; `event Action? Exited`; `void Restart()`; `string Title` (`"1: pwsh"` и т.п., номер задаёт владелец).
-  - `sealed class ProjectTab : INotifyPropertyChanged` — `ProjectEntry Entry`; `ObservableCollection<TerminalSession> Terminals`; `TerminalSession? ActiveTerminal`; `ActivityState Activity` (через `Combine`); `bool IsMissing`.
+  - `sealed class TerminalSession : IDisposable` — `TerminalSession(string shellCommand, string workingDirectory, IReadOnlyDictionary<string,string> extraEnv)` (в env шелла: `VIBE_TERMINAL_SESSION=<Id>`, `VIBE_TERMINAL_PIPE=<pipe>`); `string Id` (guid); `TerminalControl Control`; `ClaudeStatusTracker Claude`; `ConPtySession? Pty`; `event Action? Exited`; `void Restart()`; `string Title` (`"1: pwsh"` и т.п., номер задаёт владелец).
+  - `sealed class ProjectTab : INotifyPropertyChanged` — `ProjectEntry Entry`; `ObservableCollection<TerminalSession> Terminals`; `TerminalSession? ActiveTerminal`; `ClaudeStatus Status` (через `Combine`); `bool IsMissing`.
   - `sealed class HotkeyHook : IDisposable` — `HotkeyHook(Func<int vk, bool ctrl, bool shift, bool alt, bool handled> handler)`; подписка на `ComponentDispatcher.ThreadPreprocessMessage` для `WM_KEYDOWN`/`WM_SYSKEYDOWN` (нужно потому, что клавиши, адресованные нативному HWND терминала, не проходят через WPF `PreviewKeyDown`). Модификаторы — `GetKeyState`. Если `handled` — `handled = true` в событии.
 
 - [ ] **Step 1: `App`** — single instance (mutex `VibeTerminal.SingleInstance`; второй экземпляр находит окно по заголовку `Vibe Terminal` и делает `SetForegroundWindow`, затем выходит); загрузка `SettingsStore`, `ProjectStore`; создание `MainWindow`.
 
 - [ ] **Step 2: `MainWindow` — разметка**
 
-Строки Grid: полоса вкладок проектов (ItemsControl по `ProjectTab`, у каждой вкладки слева цветная полоса 4 px цвета `Entry.Color`, имя, индикатор `●` (Active, серо-голубой) / `◆` (Attention, жёлтый `#E5C07B`), кнопка `[+]` справа и шестерёнка); полоса терминалов проекта (видна при `Terminals.Count > 1`, кнопки `"1: pwsh"`, `[+]`); область терминала — `Grid`, в который добавлены `Control` всех `TerminalSession` всех проектов, видим только активный (`Visibility.Collapsed` у остальных — процессы и рендер-буферы живут); статус-бар (пустой, наполняется в Task 8). Тёмные цвета: фон окна `#1E1E1E`, вкладки `#2D2D2D`, активная `#0C0C0C`, текст `#D4D4D4`.
+Строки Grid: полоса вкладок проектов (ItemsControl по `ProjectTab`, у каждой вкладки слева цветная полоса 4 px цвета `Entry.Color`, иконка статуса **слева** от имени (`Working` — анимированный зелёный кружок-спиннер `#98C379`, `Attention` — `◆` жёлтый `#E5C07B`, `None` — пусто), имя, кнопка `[+]` справа и шестерёнка); полоса терминалов проекта (видна при `Terminals.Count > 1`, кнопки `"1: pwsh"`, `[+]`); область терминала — `Grid`, в который добавлены `Control` всех `TerminalSession` всех проектов, видим только активный (`Visibility.Collapsed` у остальных — процессы и рендер-буферы живут); статус-бар (пустой, наполняется в Task 8). Тёмные цвета: фон окна `#1E1E1E`, вкладки `#2D2D2D`, активная `#0C0C0C`, текст `#D4D4D4`.
 
 - [ ] **Step 3: Поведение**
 
 - Старт: для каждого `ProjectEntry` создать `ProjectTab` с одним `TerminalSession` в папке проекта (если папки нет — `IsMissing`, сессию не создавать). Активировать `ActiveIndex`. Восстановить положение окна (если оно за пределами видимых экранов — по центру основного).
-- Переключение проекта/терминала: показать его `Control`, `Activity.IsViewed = true` для него и `false` для прежнего, перевести фокус в `Control`.
-- Таймер 500 мс (`DispatcherTimer`) вызывает `Tick(now)` у всех трекеров. `Output` трекеру передаётся из фонового потока через `Dispatcher.BeginInvoke` **с объединением** (не больше одного pending-вызова на сессию), чтобы поток вывода не заваливал UI.
+- Переключение проекта/терминала: показать его `Control`, `Claude.IsViewed = true` для него и `false` для прежнего, перевести фокус в `Control`.
+- `HookPipeServer` (имя `vibeterminal-<pid>`) запускается в `App`; события маршрутизируются по `Session` к `TerminalSession.Claude.Apply` через `Dispatcher.BeginInvoke`. Любой ввод пользователя в терминал (`WriteInput`) → `Claude.OnUserInput()`. Раз в 2 с (тот же снимок процессов, что для монитора/подтверждений): если у шелла нет `HasActiveChildren` и статус не `None` → `Claude.Reset()`.
 - Команды из `HotkeyMap`:
   - `SwitchProjectN` — если N ≤ Count.
   - `NewProject` — `Microsoft.Win32.OpenFolderDialog { InitialDirectory = settings.DefaultFolder }` → `AddOrFind` → если `Added` — создать вкладку, затем переключиться.
@@ -342,7 +391,7 @@ SampleProcesses_current_process_has_working_set // pids = {Environment.ProcessId
 - [ ] **Step 4: Ручная проверка** (`dotnet run --project src/VibeTerminal`)
 
 1. Ctrl+N → выбрать `D:\cugop\pet-projects\tetris`, потом `твикс`, потом `web preview` → три вкладки с правильными именами, терминалы в своих папках (`pwd`).
-2. Ctrl+1/2/3 переключают мгновенно; в фоновой вкладке запустить `1..300000 | % { $_ }`, переключаться во время вывода — UI не залипает, на вкладке `●`, после окончания через ~3 с — `◆`.
+2. Ctrl+1/2/3 переключают мгновенно; в фоновой вкладке запустить `1..300000 | % { $_ }`, переключаться во время вывода — UI не залипает. (Иконки статуса проверяются после подключения хуков в Task 7.)
 3. Ctrl+Shift+N — второй терминал, появляется полоса терминалов; Ctrl+Tab переключает; Ctrl+W закрывает.
 4. Ctrl+Shift+W закрыть проект, Ctrl+Shift+T вернуть — на том же месте.
 5. В терминале `claude` → Ctrl+Shift+W → спрашивает подтверждение.
@@ -369,7 +418,7 @@ SampleProcesses_current_process_has_working_set // pids = {Environment.ProcessId
 - [ ] **Step 1: Контекстное меню вкладки проекта** — «Цвет ▸» (кружки палитры + «Без цвета»), «Переименовать…» (маленький диалог с TextBox, пустое = имя папки), «Открыть в проводнике» (`explorer.exe "<path>"`), «Новый терминал», «Закрыть проект». Все действия идут через `ProjectList` → автосохранение.
 - [ ] **Step 2: Перетаскивание** — вкладки внутри полосы (`Move`); папка из проводника на полосу вкладок (`DataFormats.FileDrop`, берутся только каталоги) → как `NewProject` без диалога.
 - [ ] **Step 3: Отсутствующая папка** — вкладка приглушена (opacity 0.5, имя зачёркнуто); вместо терминала панель: «Папка не найдена: <путь>» и кнопки «Указать заново…» (OpenFolderDialog → заменить `Path` и `Name` записи на месте, создать сессию) и «Убрать из списка».
-- [ ] **Step 4: `SettingsWindow`** (`Ctrl+,` и шестерёнка) — поле «Папка для новых проектов» + «Обзор…», выбор шелла (ComboBox: Авто / PowerShell 7 / Windows PowerShell / Свой путь… с полем пути). «Сохранить» → `SettingsStore.Save`. Новый шелл применяется к новым терминалам.
+- [ ] **Step 4: `SettingsWindow`** (`Ctrl+,` и шестерёнка) — поле «Папка для новых проектов» + «Обзор…», выбор шелла (ComboBox: Авто / PowerShell 7 / Windows PowerShell / Свой путь… с полем пути). «Сохранить» → `SettingsStore.Save`. Новый шелл применяется к новым терминалам. Блок «Claude Code»: статус (подключено / не подключено), кнопки «Подключить» (`ClaudeHooksInstaller.Install` с путём `VibeTerminal.Hook.exe` рядом с exe; показать путь резервной копии) и «Отключить». Если не подключено — при запуске тонкая полоса над вкладками «Подключить статусы Claude Code? [Подключить] [×]» (× прячет до следующего запуска). Ручная проверка: подключить, запустить `claude` в проекте A, дать задачу с субагентом, переключиться на B — на вкладке A ⟳ пока работает субагент, затем ◆; при запросе разрешения ◆, после ответа снова ⟳.
 - [ ] **Step 5: Ручная проверка** — цвет вкладки сохраняется после перезапуска; переименование и сброс; перетаскивание меняет номер для Ctrl+N(цифра); перетащить папку из проводника; переименовать папку проекта на диске → после перезапуска вкладка приглушена, «Указать заново» работает; сменить папку по умолчанию → Ctrl+N открывает диалог там.
 - [ ] **Step 6: Commit** — `feat: tab context menu, colors, drag-drop, missing folders, settings window`
 
@@ -395,18 +444,18 @@ SampleProcesses_current_process_has_working_set // pids = {Environment.ProcessId
 ### Task 8b: Всплывающие уведомления о завершении работы ИИ в фоне
 
 **Files:**
-- Create: `src/VibeTerminal.Core/Activity/NotificationPolicy.cs`, `src/VibeTerminal/Shell/NotificationPopup.xaml(.cs)`, `src/VibeTerminal/Shell/NotificationManager.cs`
+- Create: `src/VibeTerminal.Core/Claude/NotificationPolicy.cs`, `src/VibeTerminal/Shell/NotificationPopup.xaml(.cs)`, `src/VibeTerminal/Shell/NotificationManager.cs`
 - Modify: `src/VibeTerminal/MainWindow.xaml.cs`, `src/VibeTerminal/SettingsWindow.xaml(.cs)` (галочка «Показывать уведомления»)
 - Test: `tests/VibeTerminal.Core.Tests/NotificationPolicyTests.cs`
 
 **Interfaces:**
-- Consumes: `ActivityTracker.StateChanged`/`State` (Task 4), `ProcessTree.HasActiveChildren` (Task 5), `AppSettings.Notifications` (Task 2), переключение проекта/терминала из Task 6.
-- Produces: `static class NotificationPolicy { static bool ShouldNotify(ActivityState previous, ActivityState current, bool terminalVisible, bool hasActiveChildren, bool enabled); }` — `true` только при `enabled && previous != Attention && current == Attention && !terminalVisible && hasActiveChildren`.
+- Consumes: `ClaudeStatusTracker.StatusChanged`/`WaitingForPermission` (Task 4), `AppSettings.Notifications` (Task 2), переключение проекта/терминала из Task 6.
+- Produces: `enum NotifyKind { None, Finished, NeedsPermission }`; `static class NotificationPolicy { static NotifyKind Decide(ClaudeStatus previous, ClaudeStatus current, bool waitingForPermission, bool terminalVisible, bool enabled); }` — `None`, если `!enabled || terminalVisible`; `NeedsPermission`, если `current == Attention && waitingForPermission && previous != Attention`; `Finished`, если `previous == Working && current != Working && !waitingForPermission`; иначе `None`.
   - `sealed class NotificationManager` — `void Show(string title, string text, Action onClick)`; стопка до 4 окон в правом нижнем углу `SystemParameters.WorkArea`, отступ 12 px, каждое живёт 6 с.
 
-- [ ] **Step 1: Падающие тесты** — `Notifies_on_transition_to_attention_in_background`, `No_notify_when_visible`, `No_notify_without_active_children`, `No_notify_when_disabled`, `No_notify_when_already_attention` (Attention→Attention).
+- [ ] **Step 1: Падающие тесты** — `Finished_when_working_stops_in_background`, `Permission_request_in_background`, `No_notify_when_visible`, `No_notify_when_disabled`, `No_notify_when_attention_repeats`.
 - [ ] **Step 2: FAIL.** - [ ] **Step 3: Реализовать `NotificationPolicy`.** - [ ] **Step 4: PASS.**
-- [ ] **Step 5: UI** — `NotificationPopup`: `WindowStyle=None`, `ShowActivated=False`, `Topmost=True`, `ShowInTaskbar=False`, 320×72, фон `#2D2D2D`, цветная полоска цвета проекта слева, заголовок `"<проект>: готово"` (для терминала №2+ — `"<проект> · N: готово"`), подпись «ИИ закончил работу». Клик → `onClick` (окно `Activate()`, восстановить из свёрнутого, переключить на проект/терминал) и закрыть. В `MainWindow` на `StateChanged` каждого трекера: `terminalVisible = (это активный терминал активного проекта) && WindowState != Minimized && IsActive`; `hasActiveChildren` по свежему `ProcessSnapshot.Take()`.
+- [ ] **Step 5: UI** — `NotificationPopup`: `WindowStyle=None`, `ShowActivated=False`, `Topmost=True`, `ShowInTaskbar=False`, 320×72, фон `#2D2D2D`, цветная полоска цвета проекта слева, заголовок `"<проект>: готово"` (для терминала №2+ — `"<проект> · N: готово"`), подпись «Claude закончил работу» / «Claude ждёт разрешения» (для `NeedsPermission` заголовок `"<проект>: ждёт разрешения"`). Клик → `onClick` (окно `Activate()`, восстановить из свёрнутого, переключить на проект/терминал) и закрыть. В `MainWindow` на `StatusChanged` каждого трекера: `terminalVisible = (это активный терминал активного проекта) && WindowState != Minimized && IsActive`.
 - [ ] **Step 6: Ручная проверка** — в проекте A запустить `claude`, дать задачу, переключиться на проект B → по окончании уведомление; повторить с открытым проектом A — уведомления нет; свернуть окно — уведомление есть; выключить в настройках — нет.
 - [ ] **Step 7: Commit** — `feat: background completion notifications`
 
