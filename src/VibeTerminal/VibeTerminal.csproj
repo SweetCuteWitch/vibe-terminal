@@ -22,6 +22,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>VibeTerminal</AssemblyName>
     <Title>Vibe Terminal</Title>
+    <!-- Release tag on GitHub is v<Version>; the in-app updater compares against it. -->
+    <Version>1.0.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- Lean runtime: no background GC thread, no dynamic PGO instrumentation, smaller gen0 budget. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

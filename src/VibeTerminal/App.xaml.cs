@@ -10,6 +10,8 @@ public partial class App : Application
 {
     private const string MutexName = "VibeTerminal.SingleInstance";
     public const string WindowTitle = "Vibe Terminal";
+    /// <summary>Passed by the old copy after an update: "wait for this pid to exit, then start".</summary>
+    public const string AfterUpdateArg = "--after-update";
     private Mutex? _mutex;
     private HookPipeServer? _pipe;
     private bool _ownsMutex;
@@ -22,6 +24,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        WaitForUpdatedPredecessor(e.Args);
         // A run with its own data folder (VIBE_TERMINAL_DATA_DIR, used by tests) is a separate instance.
         var dataDirForMutex = Environment.GetEnvironmentVariable("VIBE_TERMINAL_DATA_DIR");
         var mutexName = string.IsNullOrEmpty(dataDirForMutex)
@@ -60,6 +63,8 @@ public partial class App : Application
                 _pipe, pipeName);
             MainWindow = window;
             window.Show();
+            // Files the previous version left behind when it was replaced (it was running, so they were only renamed).
+            Task.Run(async () => { await Task.Delay(5000); VibeTerminal.Core.Updates.UpdateInstaller.CleanupOld(AppContext.BaseDirectory); });
         }
         catch (Exception ex)
         {
@@ -70,6 +75,15 @@ public partial class App : Application
                 WindowTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
+    }
+
+    private static void WaitForUpdatedPredecessor(string[] args)
+    {
+        int i = Array.IndexOf(args, AfterUpdateArg);
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out var pid)) return;
+        try { using var old = System.Diagnostics.Process.GetProcessById(pid); old.WaitForExit(30_000); }
+        catch (ArgumentException) { /* already gone */ }
+        catch (InvalidOperationException) { }
     }
 
     public static void LogError(Exception ex)

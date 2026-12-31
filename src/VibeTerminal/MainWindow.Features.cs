@@ -24,6 +24,7 @@ public partial class MainWindow
         catch { /* unreadable settings.json: don't nag */ }
         InitMonitor();
         InitNotifications();
+        InitUpdates();
     }
 
     partial void OpenSettingsImpl()

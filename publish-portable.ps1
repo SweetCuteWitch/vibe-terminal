@@ -5,8 +5,10 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 # NativeAOT finds the C++ linker through vswhere.exe, which is not on PATH by default.
 $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
-$out = "dist\VibeTerminal"
-if (Test-Path dist) { Remove-Item dist -Recurse -Force }
+# Built in a staging folder: dist\VibeTerminal may be the copy you are running right now (its exe is locked).
+$out = "dist\stage"
+$zip = "dist\VibeTerminal-win-x64.zip"   # the release asset name the in-app updater looks for
+foreach ($p in @($out, "dist\hook", $zip)) { if (Test-Path $p) { Remove-Item $p -Recurse -Force } }
 
 dotnet publish src/VibeTerminal -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -p:DebugType=none -o $out
@@ -20,5 +22,7 @@ Copy-Item dist\hook\VibeTerminal.Hook.exe $out
 Remove-Item dist\hook -Recurse -Force
 Copy-Item packaging\portable-readme.txt "$out\Как запустить.txt"
 
-Compress-Archive -Path "$out\*" -DestinationPath dist\VibeTerminal-win-x64.zip
-Write-Host "Done: $PSScriptRoot\dist\VibeTerminal-win-x64.zip"
+Compress-Archive -Path "$out\*" -DestinationPath $zip
+Remove-Item $out -Recurse -Force
+$version = ([xml](Get-Content src\VibeTerminal\VibeTerminal.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+Write-Host "Done: $PSScriptRoot\$zip (version $version, release tag v$version)"
