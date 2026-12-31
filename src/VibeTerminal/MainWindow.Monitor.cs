@@ -40,7 +40,7 @@ public partial class MainWindow
         if (_active is not { } tab || tab.Terminals.Count == 0) { ProjectText.Text = ""; return; }
         var pids = new HashSet<int>();
         foreach (var t in tab.Terminals)
-            if (t.Pty is { HasExited: false } p) pids.UnionWith(ProcessTree.Descendants(snapshot, p.ProcessId));
+            if (t.Pty is { HasExited: false } p) pids.UnionWith(ProcessTree.Descendants(snapshot, p.ProcessId, ProcessSnapshot.StartTimeOf));
         var (ws, cpu) = _stats.SampleProcesses("project:" + tab.Entry.Path, pids);
         ProjectText.Text = $"{tab.Name}: {ResourceFormat.Bytes(ws)} · CPU {ResourceFormat.Percent(cpu)}";
     }

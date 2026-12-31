@@ -6,6 +6,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="CI.Microsoft.Terminal.Wpf" Version="1.25.260303002" />
   </ItemGroup>
 
@@ -18,6 +22,11 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>VibeTerminal</AssemblyName>
     <Title>Vibe Terminal</Title>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- Lean runtime: no background GC thread, no dynamic PGO instrumentation, smaller gen0 budget. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
   </PropertyGroup>
 
 </Project>

@@ -36,6 +36,10 @@ public partial class App : Application
             return;
         }
 
+        // The chrome (tabs, status bar) is simple: render it in software so WPF doesn't create its own
+        // Direct3D device next to the terminal renderer's — that device costs tens of MB in GPU drivers.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         // A UI bug must not take down every running terminal: log it and keep going.
         DispatcherUnhandledException += (_, args) => { LogError(args.Exception); args.Handled = true; };
 

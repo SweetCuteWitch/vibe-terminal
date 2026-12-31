@@ -21,6 +21,46 @@ public class ProcessTreeTests
     }
 
     [Fact]
+    public void Descendants_ignore_older_process_with_reused_parent_pid()
+    {
+        // HuionTablet.exe was started long before the shell by a process whose PID the shell later reused.
+        ProcInfo[] reused = [new(19464, 1, "powershell.exe", StartTime: 1000), new(19788, 19464, "HuionTablet.exe", StartTime: 10)];
+        Assert.Equal(new HashSet<int> { 19464 }, ProcessTree.Descendants(reused, 19464));
+        Assert.False(ProcessTree.HasActiveChildren(reused, 19464));
+    }
+
+    [Fact]
+    public void Descendants_exclude_child_with_unknown_start_when_parent_known()
+    {
+        ProcInfo[] list = [new(10, 1, "pwsh.exe", StartTime: 1000), new(11, 10, "protected.exe", StartTime: 0), new(12, 10, "node.exe", StartTime: 2000)];
+        Assert.Equal(new HashSet<int> { 10, 12 }, ProcessTree.Descendants(list, 10));
+    }
+
+    [Fact]
+    public void Start_time_lookup_works_for_current_process() =>
+        Assert.True(ProcessSnapshot.StartTimeOf(Environment.ProcessId) > 0);
+
+    [Fact]
+    public void Lookup_is_used_when_snapshot_has_no_start_times()
+    {
+        ProcInfo[] reused = [new(19464, 1, "powershell.exe"), new(19788, 19464, "HuionTablet.exe")];
+        var times = new Dictionary<int, long> { [19464] = 1000, [19788] = 10 };
+        Assert.Equal(new HashSet<int> { 19464 }, ProcessTree.Descendants(reused, 19464, pid => times[pid]));
+    }
+
+    [Fact]
+    public void Real_child_is_found_with_real_start_times()
+    {
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 5 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            var tree = ProcessTree.Descendants(ProcessSnapshot.Take(), Environment.ProcessId, ProcessSnapshot.StartTimeOf);
+            Assert.Contains(child.Id, tree);
+        }
+        finally { child.Kill(true); }
+    }
+
+    [Fact]
     public void Descendants_of_unknown_root_is_root_only() =>
         Assert.Equal(new HashSet<int> { 99 }, ProcessTree.Descendants(Sample, 99));
 

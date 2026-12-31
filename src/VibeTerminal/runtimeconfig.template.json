@@ -1,0 +1,6 @@
+{
+  "configProperties": {
+    "System.GC.Gen0Size": 4194304,
+    "System.GC.ConserveMemory": 5
+  }
+}

@@ -181,7 +181,7 @@ public partial class MainWindow : Window
     private bool ConfirmClose(IEnumerable<TerminalSession> sessions, string what)
     {
         var snapshot = ProcessSnapshot.Take();
-        bool busy = sessions.Any(s => s.Pty is { HasExited: false } p && ProcessTree.HasActiveChildren(snapshot, p.ProcessId));
+        bool busy = sessions.Any(s => s.Pty is { HasExited: false } p && ProcessTree.HasActiveChildren(snapshot, p.ProcessId, ProcessSnapshot.StartTimeOf));
         if (!busy) return true;
         return MessageBox.Show(this, $"В {what} запущены процессы. Закрыть?", "Vibe Terminal",
             MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
@@ -370,7 +370,7 @@ public partial class MainWindow : Window
             var snapshot = await Task.Run(ProcessSnapshot.Take);
             // Claude killed or closed without SessionEnd: clear its status.
             foreach (var s in _sessionsById.Values)
-                if (s.Status != ClaudeStatus.None && s.Pty is { } p && !ProcessTree.HasActiveChildren(snapshot, p.ProcessId))
+                if (s.Status != ClaudeStatus.None && s.Pty is { } p && !ProcessTree.HasActiveChildren(snapshot, p.ProcessId, ProcessSnapshot.StartTimeOf))
                     s.Claude.Reset();
             OnSnapshot(snapshot);
         }
@@ -417,7 +417,7 @@ public partial class MainWindow : Window
         if (!_closingConfirmed)
         {
             var snapshot = ProcessSnapshot.Take();
-            var busy = _tabs.Where(t => t.Terminals.Any(s => s.Pty is { HasExited: false } p && ProcessTree.HasActiveChildren(snapshot, p.ProcessId)))
+            var busy = _tabs.Where(t => t.Terminals.Any(s => s.Pty is { HasExited: false } p && ProcessTree.HasActiveChildren(snapshot, p.ProcessId, ProcessSnapshot.StartTimeOf)))
                 .Select(t => t.Name).ToList();
             if (busy.Count > 0 && MessageBox.Show(this,
                     "Ещё работают процессы в проектах:\n  " + string.Join("\n  ", busy) + "\n\nЗакрыть Vibe Terminal?",
