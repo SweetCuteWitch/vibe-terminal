@@ -59,23 +59,40 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type shell:ProjectTab}">
-                            <Border x:Name="Tab" Background="Transparent" Cursor="Hand" ToolTip="{Binding Entry.Path}"
+                            <Border x:Name="Tab" Background="Transparent" Cursor="Hand" ToolTip="{Binding Entry.Path}" Margin="0,0,1,0"
                                     MouseLeftButtonDown="ProjectTab_MouseDown" MouseMove="ProjectTab_MouseMove" MouseUp="ProjectTab_MouseUp"
+                                    MouseRightButtonUp="ProjectTab_RightClick"
                                     AllowDrop="True" Drop="ProjectTab_Drop" Tag="{Binding}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Rectangle Width="4" Fill="{Binding ColorBrush}"/>
-                                    <shell:StatusIcon Status="{Binding Status}" Margin="9,0,0,0"/>
-                                    <TextBlock x:Name="Label" Text="{Binding Name}" Margin="8,8,14,8" Foreground="{StaticResource MutedFg}"/>
-                                </StackPanel>
+                                <Grid>
+                                    <Border x:Name="Hover" Background="#FFFFFF" Opacity="0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="12,0,14,0">
+                                        <shell:StatusIcon x:Name="Icon" Status="{Binding Status}" Margin="0,0,7,0"/>
+                                        <TextBlock x:Name="Label" Text="{Binding Name}" Margin="0,8" Foreground="{StaticResource MutedFg}"/>
+                                    </StackPanel>
+                                </Grid>
                             </Border>
                             <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasColor}" Value="True">
+                                    <Setter TargetName="Tab" Property="Background" Value="{Binding DimColorBrush}"/>
+                                    <Setter TargetName="Label" Property="Foreground" Value="#E8E8E8"/>
+                                </DataTrigger>
                                 <Trigger SourceName="Tab" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Tab" Property="Background" Value="{StaticResource TabHoverBg}"/>
+                                    <Setter TargetName="Hover" Property="Opacity" Value="0.07"/>
                                 </Trigger>
                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
                                     <Setter TargetName="Tab" Property="Background" Value="{StaticResource TabActiveBg}"/>
                                     <Setter TargetName="Label" Property="Foreground" Value="#FFFFFF"/>
                                 </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsActive}" Value="True"/>
+                                        <Condition Binding="{Binding HasColor}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Tab" Property="Background" Value="{Binding ColorBrush}"/>
+                                    <Setter TargetName="Label" Property="Foreground" Value="#1E1E1E"/>
+                                    <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                                    <Setter TargetName="Icon" Property="OnColor" Value="True"/>
+                                </MultiDataTrigger>
                                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
                                     <Setter TargetName="Tab" Property="Opacity" Value="0.5"/>
                                     <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>

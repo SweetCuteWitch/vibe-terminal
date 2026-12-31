@@ -11,12 +11,12 @@ public static class TabColors
         ("Серый", "#7F848E"), ("Белый", "#ABB2BF"),
     ];
 
-    public static Brush ToBrush(string? hex)
+    public static Brush ToBrush(string? hex, double opacity = 1.0)
     {
         if (hex == null) return Brushes.Transparent;
         try
         {
-            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)) { Opacity = opacity };
             b.Freeze();
             return b;
         }

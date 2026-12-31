@@ -14,6 +14,11 @@ public sealed class StatusIcon : Grid
         nameof(Status), typeof(ClaudeStatus), typeof(StatusIcon),
         new PropertyMetadata(ClaudeStatus.None, (d, _) => ((StatusIcon)d).Update()));
 
+    public static readonly DependencyProperty OnColorProperty = DependencyProperty.Register(
+        nameof(OnColor), typeof(bool), typeof(StatusIcon),
+        new PropertyMetadata(false, (d, _) => ((StatusIcon)d).Update()));
+
+    private static readonly Brush Dark = Frozen("#1E1E1E");
     private static readonly Brush Green = Frozen("#98C379");
     private static readonly Brush Yellow = Frozen("#E5C07B");
 
@@ -46,6 +51,13 @@ public sealed class StatusIcon : Grid
         Update();
     }
 
+    /// <summary>Drawn on a bright colored tab: use a dark glyph for contrast.</summary>
+    public bool OnColor
+    {
+        get => (bool)GetValue(OnColorProperty);
+        set => SetValue(OnColorProperty, value);
+    }
+
     public ClaudeStatus Status
     {
         get => (ClaudeStatus)GetValue(StatusProperty);
@@ -55,6 +67,8 @@ public sealed class StatusIcon : Grid
     private void Update()
     {
         bool working = Status == ClaudeStatus.Working;
+        _spinner.Stroke = OnColor ? Dark : Green;
+        _diamond.Foreground = OnColor ? Dark : Yellow;
         _spinner.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
         _diamond.Visibility = Status == ClaudeStatus.Attention ? Visibility.Visible : Visibility.Collapsed;
         Visibility = Status == ClaudeStatus.None ? Visibility.Collapsed : Visibility.Visible;

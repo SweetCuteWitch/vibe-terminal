@@ -25,12 +25,13 @@ public sealed class ProjectTab : Observable
     public ProjectEntry Entry
     {
         get => _entry;
-        set { if (Set(ref _entry, value)) { Raise(nameof(Name)); Raise(nameof(ColorBrush)); Raise(nameof(HasColor)); } }
+        set { if (Set(ref _entry, value)) { Raise(nameof(Name)); Raise(nameof(ColorBrush)); Raise(nameof(DimColorBrush)); Raise(nameof(HasColor)); } }
     }
 
     public string Name => _entry.Name;
     public bool HasColor => _entry.Color != null;
     public Brush ColorBrush => TabColors.ToBrush(_entry.Color);
+    public Brush DimColorBrush => TabColors.ToBrush(_entry.Color, opacity: 0.35);
 
     public ObservableCollection<TerminalSession> Terminals { get; } = new();
 
