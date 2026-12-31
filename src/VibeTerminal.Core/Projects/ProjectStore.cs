@@ -11,7 +11,17 @@ public sealed class ProjectStore(string path)
     {
         var file = AtomicJsonFile.Read<ProjectsFile>(path);
         if (file?.Projects == null) return ProjectsFile.Empty;
-        return file;
+        // A hand-edited file may hold nulls or entries without a path; one bad entry must not stop the app from starting.
+        var projects = new List<ProjectEntry>();
+        foreach (var p in file.Projects)
+        {
+            if (p is not { Path.Length: > 0 }) continue;
+            string normalized;
+            try { normalized = ProjectList.Normalize(p.Path); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            projects.Add(string.IsNullOrWhiteSpace(p.Name) ? p with { Name = ProjectList.FolderName(normalized) } : p);
+        }
+        return file with { Projects = projects };
     }
 
     public void Save(ProjectsFile file) =>

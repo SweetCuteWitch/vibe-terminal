@@ -47,12 +47,24 @@ public partial class App : Application
         _pipe = new HookPipeServer(pipeName);
         // VIBE_TERMINAL_DATA_DIR lets a test run use its own data folder instead of %APPDATA%\VibeTerminal.
         var dataDir = Environment.GetEnvironmentVariable("VIBE_TERMINAL_DATA_DIR");
-        var window = new MainWindow(
-            new SettingsStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "settings.json") : SettingsStore.DefaultPath),
-            new ProjectStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "projects.json") : ProjectStore.DefaultPath),
-            _pipe, pipeName);
-        MainWindow = window;
-        window.Show();
+        try
+        {
+            var window = new MainWindow(
+                new SettingsStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "settings.json") : SettingsStore.DefaultPath),
+                new ProjectStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "projects.json") : ProjectStore.DefaultPath),
+                _pipe, pipeName);
+            MainWindow = window;
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            // Without this a half-built window is never shown, the process lives on invisibly and holds the
+            // single-instance mutex, so every later launch silently does nothing.
+            LogError(ex);
+            MessageBox.Show($"Vibe Terminal не запустился:\n{ex.Message}\n\nПодробности: %APPDATA%\\VibeTerminal\\error.log",
+                WindowTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
     }
 
     public static void LogError(Exception ex)

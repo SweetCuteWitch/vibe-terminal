@@ -80,4 +80,15 @@ public sealed class StorageTests : IDisposable
         s.Save(v);
         Assert.Equal(v, s.Load());
     }
+
+    [Fact]
+    public void Hand_edited_null_or_pathless_entries_are_dropped()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(P("projects.json"),
+            """{"Projects":[null,{"Path":"D:\\games\\tetris","Name":"tetris","Color":null},{"Name":"no path"},{"Path":"D:\\a\u0000b"},{"Path":"D:\\games\\твикс"}],"ActiveIndex":0}""");
+        var loaded = new ProjectStore(P("projects.json")).Load();
+        Assert.Equal([@"D:\games\tetris", @"D:\games\твикс"], loaded.Projects.Select(p => p.Path));
+        Assert.Equal("твикс", loaded.Projects[1].Name); // missing name falls back to the folder name
+    }
 }
