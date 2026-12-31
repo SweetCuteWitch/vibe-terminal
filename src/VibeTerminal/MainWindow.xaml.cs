@@ -301,6 +301,13 @@ public partial class MainWindow : Window
         if (e.ChangedButton == MouseButton.Middle && ((FrameworkElement)sender).Tag is ProjectTab tab) CloseProject(tab);
     }
 
+    private void CloseProjectTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).Tag is ProjectTab tab) CloseProject(tab);
+    }
+
+    private void EmptyState_Click(object sender, RoutedEventArgs e) => NewProject();
+
     private void ProjectTab_Drop(object sender, DragEventArgs e)
     {
         if (e.Data.GetData(typeof(ProjectTab)) is not ProjectTab moving) return;

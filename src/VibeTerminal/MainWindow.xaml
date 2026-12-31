@@ -65,9 +65,12 @@
                                     AllowDrop="True" Drop="ProjectTab_Drop" Tag="{Binding}">
                                 <Grid>
                                     <Border x:Name="Hover" Background="#FFFFFF" Opacity="0"/>
-                                    <StackPanel Orientation="Horizontal" Margin="12,0,14,0">
+                                    <StackPanel Orientation="Horizontal" Margin="12,0,4,0">
                                         <shell:StatusIcon x:Name="Icon" Status="{Binding Status}" Margin="0,0,7,0"/>
                                         <TextBlock x:Name="Label" Text="{Binding Name}" Margin="0,8" Foreground="{StaticResource MutedFg}"/>
+                                        <Button x:Name="Close" Content="✕" FontSize="10" Padding="5,2" Margin="6,0,0,0" VerticalAlignment="Center"
+                                                Style="{StaticResource FlatButton}" Foreground="{Binding Foreground, ElementName=Label}" Opacity="0.55"
+                                                Click="CloseProjectTab_Click" Tag="{Binding}" AutomationProperties.Name="Закрыть проект" ToolTip="Закрыть проект (Ctrl+Shift+W)"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -78,6 +81,7 @@
                                 </DataTrigger>
                                 <Trigger SourceName="Tab" Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Hover" Property="Opacity" Value="0.07"/>
+                                    <Setter TargetName="Close" Property="Opacity" Value="1"/>
                                 </Trigger>
                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
                                     <Setter TargetName="Tab" Property="Background" Value="{StaticResource TabActiveBg}"/>
@@ -134,10 +138,19 @@
 
         <!-- Terminals: all controls live here, only the active one is visible -->
         <Grid Grid.Row="3" x:Name="TerminalHost" Background="{StaticResource TabActiveBg}">
-            <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-                <TextBlock Text="Нет открытых проектов" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
-                <TextBlock Text="Ctrl+N — открыть папку проекта, или перетащите папку на полосу вкладок" Margin="0,8,0,0" Foreground="{StaticResource MutedFg}" HorizontalAlignment="Center"/>
-            </StackPanel>
+            <!-- Clicking anywhere on the empty screen opens the folder picker -->
+            <Button x:Name="EmptyState" Cursor="Hand" Focusable="False" Visibility="Collapsed" Click="EmptyState_Click"
+                    AutomationProperties.Name="Открыть папку проекта">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+                    </ControlTemplate>
+                </Button.Template>
+                <StackPanel>
+                    <TextBlock Text="Нет открытых проектов" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Нажмите сюда или Ctrl+N, чтобы открыть папку проекта, или перетащите папку на полосу вкладок" Margin="20,8,20,0" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource MutedFg}" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Button>
             <StackPanel x:Name="MissingState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
                 <TextBlock Text="Папка проекта не найдена" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="MissingPath" Margin="0,8,0,12" Foreground="{StaticResource MutedFg}" HorizontalAlignment="Center"/>
