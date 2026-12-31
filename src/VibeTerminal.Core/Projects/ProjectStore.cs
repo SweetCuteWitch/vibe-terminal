@@ -14,5 +14,6 @@ public sealed class ProjectStore(string path)
         return file;
     }
 
-    public void Save(ProjectsFile file) => AtomicJsonFile.Write(path, file);
+    public void Save(ProjectsFile file) =>
+        AtomicJsonFile.Write(path, file.Window is { IsValid: false } ? file with { Window = null } : file);
 }

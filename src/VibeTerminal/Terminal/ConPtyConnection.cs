@@ -8,13 +8,18 @@ public sealed class ConPtyConnection : ITerminalConnection
 {
     private readonly string _commandLine;
     private readonly string _workingDirectory;
+    private readonly IReadOnlyDictionary<string, string>? _environment;
     private short _cols = 120, _rows = 30;
 
-    public ConPtyConnection(string commandLine, string workingDirectory)
+    public ConPtyConnection(string commandLine, string workingDirectory, IReadOnlyDictionary<string, string>? environment = null)
     {
         _commandLine = commandLine;
         _workingDirectory = workingDirectory;
+        _environment = environment;
     }
+
+    /// <summary>Called for every chunk of user input before it reaches the shell; return true to swallow it.</summary>
+    public Func<string, bool>? InputFilter { get; set; }
 
     public ConPtySession? Session { get; private set; }
 
@@ -26,7 +31,7 @@ public sealed class ConPtyConnection : ITerminalConnection
     public void Start()
     {
         if (Session != null) return;
-        var s = ConPtySession.Start(_commandLine, _workingDirectory, _cols, _rows);
+        var s = ConPtySession.Start(_commandLine, _workingDirectory, _cols, _rows, _environment);
         s.Exited += code => Exited?.Invoke(code);
         Session = s;
         s.Output += data =>
@@ -39,7 +44,11 @@ public sealed class ConPtyConnection : ITerminalConnection
     /// <summary>Writes text into the terminal display only (not to the shell).</summary>
     public void Echo(string text) => TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
 
-    public void WriteInput(string data) => Session?.Write(data);
+    public void WriteInput(string data)
+    {
+        if (InputFilter?.Invoke(data) == true) return;
+        Session?.Write(data);
+    }
 
     public void Resize(uint rows, uint columns)
     {

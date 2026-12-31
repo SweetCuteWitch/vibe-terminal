@@ -1,0 +1,123 @@
+using System.IO;
+using System.Windows;
+using Microsoft.Terminal.Wpf;
+using VibeTerminal.Core.Claude;
+using VibeTerminal.Core.Terminal;
+using VibeTerminal.Shell;
+
+namespace VibeTerminal.Terminal;
+
+/// <summary>One terminal: the rendering control, its ConPTY shell, and its Claude status.</summary>
+public sealed class TerminalSession : Observable, IDisposable
+{
+    private const string ExitedMessage = "\r\n\x1b[90m[процесс завершён — Enter для перезапуска]\x1b[0m\r\n";
+
+    private readonly string _shellCommand;
+    private readonly string _workingDirectory;
+    private readonly IReadOnlyDictionary<string, string> _environment;
+    private ConPtyConnection _connection;
+    private volatile bool _bracketedPaste;
+    private bool _exited;
+    private int _number = 1;
+    private bool _isActive;
+
+    public TerminalSession(string shellCommand, string workingDirectory, string pipeName)
+    {
+        Id = Guid.NewGuid().ToString("N");
+        _shellCommand = shellCommand;
+        _workingDirectory = workingDirectory;
+        _environment = new Dictionary<string, string>
+        {
+            [HookEnv.SessionVar] = Id,
+            [HookEnv.PipeVar] = pipeName,
+        };
+        ShellName = Path.GetFileNameWithoutExtension(shellCommand.Trim('"'));
+        Claude.StatusChanged += (_, _) => Raise(nameof(Status));
+
+        Control = new TerminalControl { AutoResize = true, Focusable = true };
+        _connection = CreateConnection();
+        Control.Loaded += OnControlLoaded;
+    }
+
+    public string Id { get; }
+    public string ShellName { get; }
+    public TerminalControl Control { get; }
+    public ClaudeStatusTracker Claude { get; } = new();
+    public ClaudeStatus Status => Claude.Status;
+    public ConPtySession? Pty => _connection.Session;
+    public bool BracketedPaste => _bracketedPaste;
+
+    public int Number { get => _number; set { if (Set(ref _number, value)) Raise(nameof(Title)); } }
+    public string Title => $"{Number}: {ShellName}";
+    public bool IsActive { get => _isActive; set => Set(ref _isActive, value); }
+
+    public event Action<TerminalSession>? ShellExited;
+
+    private bool _initialized;
+
+    private void OnControlLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_initialized) return;
+        _initialized = true;
+        Control.SetTheme(TerminalThemes.Campbell, TerminalThemes.ResolveFont(), TerminalThemes.FontSize, TerminalThemes.Background);
+        Control.Connection = _connection;
+    }
+
+    private ConPtyConnection CreateConnection()
+    {
+        var c = new ConPtyConnection(_shellCommand, _workingDirectory, _environment) { InputFilter = OnInput };
+        c.OutputObserved += TrackModes;
+        c.Exited += _ => Application.Current?.Dispatcher.BeginInvoke(OnShellExited);
+        return c;
+    }
+
+    private void TrackModes(string data)
+    {
+        // Track whether the foreground app enabled bracketed paste (DECSET 2004).
+        int on = data.LastIndexOf("\x1b[?2004h", StringComparison.Ordinal);
+        int off = data.LastIndexOf("\x1b[?2004l", StringComparison.Ordinal);
+        if (on >= 0 || off >= 0) _bracketedPaste = on > off;
+    }
+
+    private bool OnInput(string data)
+    {
+        if (_exited)
+        {
+            if (data.Contains('\r')) Application.Current.Dispatcher.BeginInvoke(Restart);
+            return true;
+        }
+        Claude.OnUserInput();
+        return false;
+    }
+
+    private void OnShellExited()
+    {
+        if (_exited) return;
+        _exited = true;
+        _bracketedPaste = false;
+        Claude.Reset();
+        _connection.Echo(ExitedMessage);
+        ShellExited?.Invoke(this);
+    }
+
+    public void Restart()
+    {
+        _exited = false;
+        _connection.Echo("\x1b[2J\x1b[3J\x1b[H");
+        _connection.Close();
+        _connection = CreateConnection();
+        Control.Connection = _connection;
+    }
+
+    /// <summary>Sends text to the shell as a paste.</summary>
+    public void Paste(string text)
+    {
+        if (string.IsNullOrEmpty(text) || _exited) return;
+        text = text.Replace("\r\n", "\r").Replace('\n', '\r');
+        if (_bracketedPaste) text = "\x1b[200~" + text + "\x1b[201~";
+        Claude.OnUserInput();
+        _connection.Session?.Write(text);
+    }
+
+    public void Dispose() => _connection.Close();
+}

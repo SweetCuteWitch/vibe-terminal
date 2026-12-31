@@ -27,6 +27,17 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void Non_finite_window_placement_is_dropped_not_thrown()
+    {
+        var store = new ProjectStore(P("projects.json"));
+        var a = new ProjectEntry(@"C:\a", "a", null);
+        store.Save(new ProjectsFile([a], 0, new WindowPlacement(double.PositiveInfinity, double.NaN, 800, 600, false)));
+        var loaded = store.Load();
+        Assert.Equal([a], loaded.Projects);
+        Assert.Null(loaded.Window);
+    }
+
+    [Fact]
     public void Missing_file_returns_empty()
     {
         var loaded = new ProjectStore(P("projects.json")).Load();

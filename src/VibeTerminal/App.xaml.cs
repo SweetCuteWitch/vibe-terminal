@@ -1,13 +1,72 @@
-﻿using System.Configuration;
-using System.Data;
+using System.Runtime.InteropServices;
 using System.Windows;
+using VibeTerminal.Core.Claude;
+using VibeTerminal.Core.Projects;
+using VibeTerminal.Core.Storage;
 
 namespace VibeTerminal;
 
-/// <summary>
-/// Interaction logic for App.xaml
-/// </summary>
 public partial class App : Application
 {
-}
+    private const string MutexName = "VibeTerminal.SingleInstance";
+    public const string WindowTitle = "Vibe Terminal";
+    private Mutex? _mutex;
+    private HookPipeServer? _pipe;
+    private bool _ownsMutex;
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string? cls, string title);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        _mutex = new Mutex(true, MutexName, out bool createdNew);
+        _ownsMutex = createdNew;
+        if (!createdNew)
+        {
+            var h = FindWindowW(null, WindowTitle);
+            if (h != IntPtr.Zero)
+            {
+                if (IsIconic(h)) ShowWindow(h, 9 /* SW_RESTORE */);
+                SetForegroundWindow(h);
+            }
+            Shutdown();
+            return;
+        }
+
+        // A UI bug must not take down every running terminal: log it and keep going.
+        DispatcherUnhandledException += (_, args) => { LogError(args.Exception); args.Handled = true; };
+
+        var pipeName = HookEnv.PipeNameFor(Environment.ProcessId);
+        _pipe = new HookPipeServer(pipeName);
+        // VIBE_TERMINAL_DATA_DIR lets a test run use its own data folder instead of %APPDATA%\VibeTerminal.
+        var dataDir = Environment.GetEnvironmentVariable("VIBE_TERMINAL_DATA_DIR");
+        var window = new MainWindow(
+            new SettingsStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "settings.json") : SettingsStore.DefaultPath),
+            new ProjectStore(dataDir is { Length: > 0 } ? System.IO.Path.Combine(dataDir, "projects.json") : ProjectStore.DefaultPath),
+            _pipe, pipeName);
+        MainWindow = window;
+        window.Show();
+    }
+
+    public static void LogError(Exception ex)
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VibeTerminal");
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "error.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n\n");
+        }
+        catch { }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _pipe?.Dispose();
+        if (_ownsMutex) _mutex?.ReleaseMutex();
+        _mutex?.Dispose();
+        base.OnExit(e);
+    }
+}
