@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using Microsoft.Terminal.Wpf;
 using VibeTerminal.Core.Claude;
+using VibeTerminal.Core.Input;
 using VibeTerminal.Core.Terminal;
 using VibeTerminal.Shell;
 
@@ -79,15 +80,26 @@ public sealed class TerminalSession : Observable, IDisposable
         if (on >= 0 || off >= 0) _bracketedPaste = on > off;
     }
 
+    // May run on the conpty thread too (the control answers terminal queries through the same path).
     private bool OnInput(string data)
     {
         if (_exited)
         {
-            if (data.Contains('\r')) Application.Current.Dispatcher.BeginInvoke(Restart);
+            // conhost keeps win32-input-mode on after the shell exits, so Enter arrives as ESC[13;28;13;1;0;1_
+            if (TerminalInput.ContainsEnter(data)) Application.Current?.Dispatcher.BeginInvoke(Restart);
             return true;
         }
-        Claude.OnUserInput();
+        // Focus changes, key releases, bare modifiers (the Ctrl of Ctrl+2) and query replies are not the user answering Claude.
+        if (TerminalInput.IsUserKeystroke(data)) OnUiThread(Claude.OnUserInput);
         return false;
+    }
+
+    private static void OnUiThread(Action action)
+    {
+        var d = Application.Current?.Dispatcher;
+        if (d == null) return;
+        if (d.CheckAccess()) action();
+        else d.BeginInvoke(action);
     }
 
     private void OnShellExited()
@@ -119,5 +131,14 @@ public sealed class TerminalSession : Observable, IDisposable
         _connection.Session?.Write(text);
     }
 
-    public void Dispose() => _connection.Close();
+    /// <summary>Ends the shell; the view stays (app shutdown: WPF tears the windows down itself).</summary>
+    public void Close() => _connection.Close();
+
+    /// <summary>Ends the shell and destroys the native terminal view (HWND, renderer thread, scrollback).
+    /// Removing a HwndHost from the tree only parks its window, it is never freed.</summary>
+    public void Dispose()
+    {
+        _connection.Close(); // after this no output reaches the native terminal
+        TerminalViews.ContainerOf(Control)?.Dispose();
+    }
 }

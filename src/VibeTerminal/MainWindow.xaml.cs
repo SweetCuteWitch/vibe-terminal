@@ -436,7 +436,7 @@ public partial class MainWindow : Window
     {
         _tick.Stop();
         _hotkeys.Dispose();
-        foreach (var s in _sessionsById.Values.ToList()) s.Dispose();
+        foreach (var s in _sessionsById.Values.ToList()) s.Close();
         base.OnClosed(e);
     }
 }

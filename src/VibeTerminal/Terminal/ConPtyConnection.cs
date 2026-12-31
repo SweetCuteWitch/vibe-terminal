@@ -10,6 +10,10 @@ public sealed class ConPtyConnection : ITerminalConnection
     private readonly string _workingDirectory;
     private readonly IReadOnlyDictionary<string, string>? _environment;
     private short _cols = 120, _rows = 30;
+    // Output is pushed into the native terminal from the conpty thread. After Close() nothing may reach it,
+    // so the view can be destroyed safely (no output racing into a freed terminal).
+    private readonly object _gate = new();
+    private bool _closed;
 
     public ConPtyConnection(string commandLine, string workingDirectory, IReadOnlyDictionary<string, string>? environment = null)
     {
@@ -36,13 +40,21 @@ public sealed class ConPtyConnection : ITerminalConnection
         Session = s;
         s.Output += data =>
         {
-            TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(data));
+            lock (_gate)
+            {
+                if (_closed) return;
+                TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(data));
+            }
             OutputObserved?.Invoke(data);
         };
     }
 
     /// <summary>Writes text into the terminal display only (not to the shell).</summary>
-    public void Echo(string text) => TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+    public void Echo(string text)
+    {
+        lock (_gate)
+            if (!_closed) TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+    }
 
     public void WriteInput(string data)
     {
@@ -59,6 +71,7 @@ public sealed class ConPtyConnection : ITerminalConnection
 
     public void Close()
     {
+        lock (_gate) _closed = true;
         Session?.Dispose();
         Session = null;
     }
