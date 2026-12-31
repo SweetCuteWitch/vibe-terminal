@@ -160,7 +160,7 @@ dotnet add src/VibeTerminal package CI.Microsoft.Terminal.Wpf --version 1.25.260
   - `sealed record WindowPlacement(double Left, double Top, double Width, double Height, bool Maximized)`
   - `sealed record ProjectsFile(List<ProjectEntry> Projects, int ActiveIndex, WindowPlacement? Window)`
   - `sealed class ProjectStore(string path) { ProjectsFile Load(); void Save(ProjectsFile file); static string DefaultPath { get; } }` — `Load` при `null` возвращает пустой `ProjectsFile([], -1, null)`.
-  - `sealed record AppSettings(string DefaultFolder, string Shell)`; `Shell` ∈ `"auto" | "pwsh" | "powershell" | <полный путь>`. `static AppSettings Default` = (`%USERPROFILE%`, `"auto"`).
+  - `sealed record AppSettings(string DefaultFolder, string Shell, bool Notifications = true)`; `Shell` ∈ `"auto" | "pwsh" | "powershell" | <полный путь>`. `static AppSettings Default` = (`%USERPROFILE%`, `"auto"`, `true`).
   - `sealed class SettingsStore(string path) { AppSettings Load(); void Save(AppSettings s); static string DefaultPath { get; } }`
   - `static class ShellResolver { static string Resolve(string setting, Func<string, bool> fileExists, Func<string?> findPwshOnPath); }` → командная строка шелла. Перегрузка `Resolve(string setting)` с реальными зависимостями.
 
@@ -389,6 +389,26 @@ SampleProcesses_current_process_has_working_set // pids = {Environment.ProcessId
 - [ ] **Step 2: Статус-бар** — слева `CPU 12%` + мини-график (Polyline 60×14 px по `CpuHistory`), `RAM …`; по центру `ProjectText` активного проекта; справа `SelfText`. Шрифт 11 px, цвет `#9DA5B4`.
 - [ ] **Step 3: Ручная проверка** — значения сходятся с Диспетчером задач (±10%); запуск `claude` в проекте поднимает его цифру; при свёрнутом окне CPU приложения ~0% (Диспетчер задач).
 - [ ] **Step 4: Commit** — `feat: resource monitor status bar`
+
+---
+
+### Task 8b: Всплывающие уведомления о завершении работы ИИ в фоне
+
+**Files:**
+- Create: `src/VibeTerminal.Core/Activity/NotificationPolicy.cs`, `src/VibeTerminal/Shell/NotificationPopup.xaml(.cs)`, `src/VibeTerminal/Shell/NotificationManager.cs`
+- Modify: `src/VibeTerminal/MainWindow.xaml.cs`, `src/VibeTerminal/SettingsWindow.xaml(.cs)` (галочка «Показывать уведомления»)
+- Test: `tests/VibeTerminal.Core.Tests/NotificationPolicyTests.cs`
+
+**Interfaces:**
+- Consumes: `ActivityTracker.StateChanged`/`State` (Task 4), `ProcessTree.HasActiveChildren` (Task 5), `AppSettings.Notifications` (Task 2), переключение проекта/терминала из Task 6.
+- Produces: `static class NotificationPolicy { static bool ShouldNotify(ActivityState previous, ActivityState current, bool terminalVisible, bool hasActiveChildren, bool enabled); }` — `true` только при `enabled && previous != Attention && current == Attention && !terminalVisible && hasActiveChildren`.
+  - `sealed class NotificationManager` — `void Show(string title, string text, Action onClick)`; стопка до 4 окон в правом нижнем углу `SystemParameters.WorkArea`, отступ 12 px, каждое живёт 6 с.
+
+- [ ] **Step 1: Падающие тесты** — `Notifies_on_transition_to_attention_in_background`, `No_notify_when_visible`, `No_notify_without_active_children`, `No_notify_when_disabled`, `No_notify_when_already_attention` (Attention→Attention).
+- [ ] **Step 2: FAIL.** - [ ] **Step 3: Реализовать `NotificationPolicy`.** - [ ] **Step 4: PASS.**
+- [ ] **Step 5: UI** — `NotificationPopup`: `WindowStyle=None`, `ShowActivated=False`, `Topmost=True`, `ShowInTaskbar=False`, 320×72, фон `#2D2D2D`, цветная полоска цвета проекта слева, заголовок `"<проект>: готово"` (для терминала №2+ — `"<проект> · N: готово"`), подпись «ИИ закончил работу». Клик → `onClick` (окно `Activate()`, восстановить из свёрнутого, переключить на проект/терминал) и закрыть. В `MainWindow` на `StateChanged` каждого трекера: `terminalVisible = (это активный терминал активного проекта) && WindowState != Minimized && IsActive`; `hasActiveChildren` по свежему `ProcessSnapshot.Take()`.
+- [ ] **Step 6: Ручная проверка** — в проекте A запустить `claude`, дать задачу, переключиться на проект B → по окончании уведомление; повторить с открытым проектом A — уведомления нет; свернуть окно — уведомление есть; выключить в настройках — нет.
+- [ ] **Step 7: Commit** — `feat: background completion notifications`
 
 ---
 
