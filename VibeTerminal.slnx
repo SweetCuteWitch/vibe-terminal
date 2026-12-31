@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VibeTerminal.Core/VibeTerminal.Core.csproj" />
+    <Project Path="src/VibeTerminal/VibeTerminal.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VibeTerminal.Core.Tests/VibeTerminal.Core.Tests.csproj" />
+  </Folder>
+</Solution>
