@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/VibeTerminal.Core/VibeTerminal.Core.csproj" />
+    <Project Path="src/VibeTerminal.Hook/VibeTerminal.Hook.csproj" />
     <Project Path="src/VibeTerminal/VibeTerminal.csproj" />
   </Folder>
   <Folder Name="/tests/">

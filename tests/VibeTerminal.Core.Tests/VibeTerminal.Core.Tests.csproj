@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\VibeTerminal.Core\VibeTerminal.Core.csproj" />
+    <ProjectReference Include="..\..\src\VibeTerminal.Hook\VibeTerminal.Hook.csproj" />
   </ItemGroup>
 
 </Project>

@@ -52,6 +52,10 @@ public sealed class ConPtySession : IDisposable
     }
 
     public static ConPtySession Start(string commandLine, string workingDirectory, short cols, short rows)
+        => Start(commandLine, workingDirectory, cols, rows, null);
+
+    public static ConPtySession Start(string commandLine, string workingDirectory, short cols, short rows,
+        IReadOnlyDictionary<string, string>? extraEnvironment)
     {
         if (!CreatePipe(out var inRead, out var inWrite, IntPtr.Zero, 0)) throw new Win32Exception();
         if (!CreatePipe(out var outRead, out var outWrite, IntPtr.Zero, 0)) throw new Win32Exception();
@@ -62,6 +66,7 @@ public sealed class ConPtySession : IDisposable
         outWrite.Dispose();
         if (hr != 0) throw new Win32Exception(hr);
 
+        IntPtr envBlock = extraEnvironment is { Count: > 0 } ? BuildEnvironmentBlock(extraEnvironment) : IntPtr.Zero;
         IntPtr size = IntPtr.Zero;
         InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
         IntPtr attrList = Marshal.AllocHGlobal(size);
@@ -80,7 +85,7 @@ public sealed class ConPtySession : IDisposable
 
             var cmd = (commandLine + "\0").ToCharArray();
             if (!CreateProcessW(null, cmd, IntPtr.Zero, IntPtr.Zero, false,
-                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, envBlock,
                     workingDirectory, ref si, out var pi))
             {
                 var err = new Win32Exception();
@@ -103,7 +108,20 @@ public sealed class ConPtySession : IDisposable
         {
             DeleteProcThreadAttributeList(attrList);
             Marshal.FreeHGlobal(attrList);
+            if (envBlock != IntPtr.Zero) Marshal.FreeHGlobal(envBlock);
         }
+    }
+
+    private static IntPtr BuildEnvironmentBlock(IReadOnlyDictionary<string, string> extra)
+    {
+        var vars = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
+            vars[(string)e.Key] = (string?)e.Value ?? "";
+        foreach (var (k, v) in extra) vars[k] = v;
+        var sb = new StringBuilder();
+        foreach (var (k, v) in vars) sb.Append(k).Append('=').Append(v).Append('\0');
+        sb.Append('\0');
+        return Marshal.StringToHGlobalUni(sb.ToString());
     }
 
     private void StartBackgroundThreads()
