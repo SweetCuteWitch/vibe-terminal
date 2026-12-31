@@ -52,6 +52,9 @@
         <DockPanel Grid.Row="1" Background="{StaticResource TabBg}" x:Name="TabStrip" AllowDrop="True">
             <Button DockPanel.Dock="Right" Content="⚙" FontSize="14" Style="{StaticResource FlatButton}" Click="Settings_Click" ToolTip="Настройки (Ctrl+,)"/>
             <Button DockPanel.Dock="Right" Content="+" FontSize="15" Style="{StaticResource FlatButton}" Click="NewProject_Click" ToolTip="Новый проект (Ctrl+N)"/>
+            <Button x:Name="OpenFolderButton" DockPanel.Dock="Right" Content="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                    Style="{StaticResource FlatButton}" Click="OpenFolder_Click" ToolTip="Открыть папку проекта в проводнике"
+                    AutomationProperties.Name="Открыть папку проекта в проводнике"/>
             <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
                 <ItemsControl x:Name="ProjectTabs" Focusable="False">
                     <ItemsControl.ItemsPanel>

@@ -143,6 +143,7 @@ public partial class MainWindow : Window
     private void UpdateEmptyState()
     {
         EmptyState.Visibility = _tabs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        OpenFolderButton.Visibility = _tabs.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_tabs.Count == 0)
         {
             MissingState.Visibility = Visibility.Collapsed;
@@ -299,6 +300,13 @@ public partial class MainWindow : Window
     {
         _dragTab = null;
         if (e.ChangedButton == MouseButton.Middle && ((FrameworkElement)sender).Tag is ProjectTab tab) CloseProject(tab);
+    }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_active is not { } tab || !Directory.Exists(tab.Entry.Path)) return;
+        try { System.Diagnostics.Process.Start("explorer.exe", $"\"{tab.Entry.Path}\""); }
+        catch (Exception ex) { App.LogError(ex); }
     }
 
     private void CloseProjectTab_Click(object sender, RoutedEventArgs e)
