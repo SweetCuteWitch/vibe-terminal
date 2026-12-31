@@ -1,7 +1,6 @@
 // Claude Code hook helper: forwards the hook event to the Vibe Terminal instance that owns this shell.
 // Must never block or fail Claude Code: always exits 0, quickly.
 using System.IO.Pipes;
-using System.Text;
 using System.Text.Json;
 
 try
@@ -19,17 +18,22 @@ try
     var ev = Str("hook_event_name");
     if (string.IsNullOrEmpty(ev)) return 0;
 
-    var line = JsonSerializer.Serialize(new Dictionary<string, string?>
+    // Utf8JsonWriter, not JsonSerializer: no reflection, so the hook can be compiled with NativeAOT (fast start).
+    var buffer = new MemoryStream();
+    using (var w = new Utf8JsonWriter(buffer))
     {
-        ["session"] = session,
-        ["event"] = ev,
-        ["agent_id"] = Str("agent_id"),
-        ["notification_type"] = Str("notification_type"),
-    }) + "\n";
+        w.WriteStartObject();
+        w.WriteString("session", session);
+        w.WriteString("event", ev);
+        w.WriteString("agent_id", Str("agent_id"));
+        w.WriteString("notification_type", Str("notification_type"));
+        w.WriteEndObject();
+    }
+    buffer.WriteByte((byte)'\n');
 
     using var client = new NamedPipeClientStream(".", pipe, PipeDirection.Out);
     client.Connect(200);
-    client.Write(Encoding.UTF8.GetBytes(line));
+    client.Write(buffer.GetBuffer(), 0, (int)buffer.Length);
     client.Flush();
 }
 catch

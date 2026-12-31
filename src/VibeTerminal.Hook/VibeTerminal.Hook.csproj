@@ -8,6 +8,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- The publish scripts compile this helper with NativeAOT (-p:PublishAot=true): ~2 MB, starts in ~20 ms.
+         Not set here: PublishAot makes the project self-contained, which the main app can't reference. -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
 </Project>

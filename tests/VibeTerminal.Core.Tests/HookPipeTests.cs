@@ -8,7 +8,8 @@ namespace VibeTerminal.Core.Tests;
 
 public class HookPipeTests
 {
-    private static string HookExe => Path.Combine(AppContext.BaseDirectory, "VibeTerminal.Hook.exe");
+    // VIBE_TERMINAL_HOOK_EXE lets the same tests run against a published (NativeAOT) hook.
+    private static string HookExe => Environment.GetEnvironmentVariable("VIBE_TERMINAL_HOOK_EXE") is { Length: > 0 } p ? p : Path.Combine(AppContext.BaseDirectory, "VibeTerminal.Hook.exe");
 
     [Fact]
     public async Task Pipe_roundtrip()
