@@ -138,3 +138,22 @@ public class ProjectListTests
         Assert.Equal(7, n);
     }
 }
+
+public class ActiveAfterCloseTests
+{
+    [Theory]
+    [InlineData(2, 2, 3, 2)] // closed the active middle tab → the one that took its place
+    [InlineData(3, 3, 3, 2)] // closed the active last tab → the new last one
+    public void Closing_active_project_selects_neighbour(int active, int closed, int countAfter, int expected) =>
+        Assert.Equal(expected, ProjectList.ActiveAfterClose(active, closed, countAfter));
+
+    [Theory]
+    [InlineData(0, 2, 3, 0)] // closed a tab to the right: stay
+    [InlineData(3, 1, 3, 2)] // closed a tab to the left: same project, index shifts
+    public void Closing_background_project_keeps_the_active_one(int active, int closed, int countAfter, int expected) =>
+        Assert.Equal(expected, ProjectList.ActiveAfterClose(active, closed, countAfter));
+
+    [Fact]
+    public void Closing_the_only_project_leaves_none() =>
+        Assert.Equal(-1, ProjectList.ActiveAfterClose(0, 0, 0));
+}

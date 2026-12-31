@@ -29,6 +29,14 @@ public sealed class ProjectList
         return name.EndsWith('\\') || name.EndsWith('/') ? name.TrimEnd('\\', '/') : name;
     }
 
+    /// <summary>Index of the project to show after closing <paramref name="closedIndex"/>; -1 when none is left.</summary>
+    public static int ActiveAfterClose(int activeIndex, int closedIndex, int countAfter)
+    {
+        if (countAfter <= 0) return -1;
+        if (activeIndex < 0 || activeIndex == closedIndex) return Math.Min(closedIndex, countAfter - 1);
+        return activeIndex > closedIndex ? activeIndex - 1 : activeIndex;
+    }
+
     public int IndexOf(string path)
     {
         var n = Normalize(path);

@@ -191,11 +191,13 @@ public partial class MainWindow : Window
     {
         if (confirm && !ConfirmClose(tab.Terminals, $"проекте «{tab.Name}»")) return;
         int index = _tabs.IndexOf(tab);
+        int activeIndex = _active == null ? -1 : _tabs.IndexOf(_active);
         foreach (var s in tab.Terminals.ToList()) RemoveTerminal(tab, s);
         _tabs.RemoveAt(index);
         if (_active == tab) _active = null;
         _projects.CloseAt(index);
-        if (_tabs.Count > 0) Activate(_tabs[Math.Min(index, _tabs.Count - 1)]);
+        int next = ProjectList.ActiveAfterClose(activeIndex, index, _tabs.Count);
+        if (next >= 0) Activate(_tabs[next]);
         else { TerminalTabs.ItemsSource = null; UpdateEmptyState(); Save(); }
     }
 
