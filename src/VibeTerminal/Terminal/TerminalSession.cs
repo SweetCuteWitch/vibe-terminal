@@ -18,6 +18,7 @@ public sealed class TerminalSession : Observable, IDisposable
     private readonly IReadOnlyDictionary<string, string> _environment;
     private ConPtyConnection _connection;
     private volatile bool _bracketedPaste;
+    private volatile bool _mouseReporting;
     private bool _exited;
     private int _number = 1;
     private bool _isActive;
@@ -62,6 +63,8 @@ public sealed class TerminalSession : Observable, IDisposable
         if (_initialized) return;
         _initialized = true;
         Control.SetTheme(TerminalThemes.Campbell, TerminalThemes.ResolveFont(), TerminalThemes.FontSize, TerminalThemes.Background);
+        if (TerminalViews.ContainerOf(Control) is { } container)
+            new TerminalLinks(Control, () => _workingDirectory, () => _mouseReporting).Attach(container);
         Attach(_connection);
     }
 
@@ -88,6 +91,10 @@ public sealed class TerminalSession : Observable, IDisposable
         int on = data.LastIndexOf("\x1b[?2004h", StringComparison.Ordinal);
         int off = data.LastIndexOf("\x1b[?2004l", StringComparison.Ordinal);
         if (on >= 0 || off >= 0) _bracketedPaste = on > off;
+        // Mouse reporting (X10/normal/button/any-event tracking).
+        int mOn = Math.Max(Math.Max(data.LastIndexOf("\x1b[?1000h", StringComparison.Ordinal), data.LastIndexOf("\x1b[?1002h", StringComparison.Ordinal)), data.LastIndexOf("\x1b[?1003h", StringComparison.Ordinal));
+        int mOff = Math.Max(Math.Max(data.LastIndexOf("\x1b[?1000l", StringComparison.Ordinal), data.LastIndexOf("\x1b[?1002l", StringComparison.Ordinal)), data.LastIndexOf("\x1b[?1003l", StringComparison.Ordinal));
+        if (mOn >= 0 || mOff >= 0) _mouseReporting = mOn > mOff;
     }
 
     // May run on the conpty thread too (the control answers terminal queries through the same path).
@@ -117,6 +124,7 @@ public sealed class TerminalSession : Observable, IDisposable
         if (_exited) return;
         _exited = true;
         _bracketedPaste = false;
+        _mouseReporting = false;
         Claude.Reset();
         _connection.Echo(ExitedMessage);
         ShellExited?.Invoke(this);
