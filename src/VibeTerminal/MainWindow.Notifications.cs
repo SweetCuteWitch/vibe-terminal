@@ -14,8 +14,9 @@ public partial class MainWindow
 
     partial void OnStatusChanged(ProjectTab tab, TerminalSession session, ClaudeStatus old, ClaudeStatus now)
     {
+        if (!_sessionsById.ContainsKey(session.Id)) return; // closed terminal: its shell exit is not news
         bool visible = _active == tab && tab.ActiveTerminal == session && WindowState != WindowState.Minimized && IsActive;
-        var kind = NotificationPolicy.Decide(old, now, session.Claude.WaitingForPermission, visible, _settings.Notifications);
+        var kind = NotificationPolicy.Decide(old, now, session.Claude.WaitingForPermission, session.Claude.LastChangeWasCompletion, visible, _settings.Notifications);
         if (kind == NotifyKind.None) return;
 
         var name = tab.Terminals.Count > 1 ? $"{tab.Name} · {session.Number}" : tab.Name;

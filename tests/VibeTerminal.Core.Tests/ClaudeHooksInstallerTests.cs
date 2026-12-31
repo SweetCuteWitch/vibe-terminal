@@ -24,7 +24,7 @@ public sealed class ClaudeHooksInstallerTests : IDisposable
         var root = Read();
         foreach (var ev in ClaudeHooksInstaller.Events) Assert.Equal(1, OurGroups(root, ev));
         var cmd = (string)root["hooks"]!["Stop"]![0]!["hooks"]![0]!["command"]!;
-        Assert.Equal("\"C:/Apps/Vibe Terminal/VibeTerminal.Hook.exe\"", cmd);
+        Assert.Equal("C:/Apps/Vibe Terminal/VibeTerminal.Hook.exe", cmd);
         Assert.Equal("command", (string)root["hooks"]!["Stop"]![0]!["hooks"]![0]!["type"]!);
     }
 
@@ -88,4 +88,59 @@ public sealed class ClaudeHooksInstallerTests : IDisposable
     [Fact]
     public void IsInstalled_false_when_file_missing() =>
         Assert.False(ClaudeHooksInstaller.IsInstalled(SettingsPath, Exe));
+
+    // ── review fixes: exec form, new events, robustness ──
+
+    [Fact]
+    public void Install_uses_exec_form_without_shell_quoting()
+    {
+        ClaudeHooksInstaller.Install(SettingsPath, Exe, Now);
+        var h = Read()["hooks"]!["Stop"]!.AsArray()[0]!["hooks"]!.AsArray()[0]!;
+        Assert.Equal("C:/Apps/Vibe Terminal/VibeTerminal.Hook.exe", (string)h["command"]!);
+        Assert.True(h["args"] is JsonArray { Count: > 0 });
+    }
+
+    [Fact]
+    public void Events_cover_interrupt_and_api_errors()
+    {
+        Assert.Contains("Interrupt", ClaudeHooksInstaller.Events);
+        Assert.Contains("StopFailure", ClaudeHooksInstaller.Events);
+    }
+
+    [Fact]
+    public void Old_shell_form_install_is_reported_not_installed_and_replaced()
+    {
+        Directory.CreateDirectory(_dir);
+        var old = new JsonObject();
+        foreach (var ev in new[] { "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Notification", "SessionEnd" })
+            old[ev] = new JsonArray(new JsonObject { ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = "\"C:/Apps/Vibe Terminal/VibeTerminal.Hook.exe\"" }) });
+        File.WriteAllText(SettingsPath, new JsonObject { ["hooks"] = old }.ToJsonString());
+
+        Assert.False(ClaudeHooksInstaller.IsInstalled(SettingsPath, Exe));
+        ClaudeHooksInstaller.Install(SettingsPath, Exe, Now);
+        Assert.True(ClaudeHooksInstaller.IsInstalled(SettingsPath, Exe));
+        foreach (var ev in ClaudeHooksInstaller.Events) Assert.Equal(1, OurGroups(Read(), ev));
+    }
+
+    [Theory]
+    [InlineData("{\"hooks\": []}")]
+    [InlineData("{\"hooks\": {\"Stop\": {}}}")]
+    [InlineData("{\"hooks\": {\"Stop\": [{\"hooks\": 5}]}}")]
+    [InlineData("[1, 2]")]
+    [InlineData("{not json")]
+    public void IsInstalled_never_throws_on_odd_settings(string json)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(SettingsPath, json);
+        Assert.False(ClaudeHooksInstaller.IsInstalled(SettingsPath, Exe));
+    }
+
+    [Fact]
+    public void IsInstalled_false_when_settings_locked()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(SettingsPath, "{}");
+        using var lockIt = new FileStream(SettingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.False(ClaudeHooksInstaller.IsInstalled(SettingsPath, Exe));
+    }
 }

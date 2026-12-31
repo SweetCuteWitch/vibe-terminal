@@ -70,10 +70,10 @@ public class ClaudeStatusTrackerTests
     }
 
     [Fact]
-    public void Idle_notification_without_work_is_attention()
+    public void Permission_notification_without_work_is_attention()
     {
         var t = new ClaudeStatusTracker();
-        t.Apply(E("Notification", nt: "idle_prompt"));
+        t.Apply(E("Notification", nt: "permission_prompt"));
         Assert.Equal(ClaudeStatus.Attention, t.Status);
         t.OnUserInput();
         Assert.Equal(ClaudeStatus.None, t.Status);
@@ -146,6 +146,86 @@ public class ClaudeStatusTrackerTests
         Assert.Equal(ClaudeStatus.Working, ClaudeStatusTracker.Combine([ClaudeStatus.Attention, ClaudeStatus.Working, ClaudeStatus.None]));
         Assert.Equal(ClaudeStatus.Attention, ClaudeStatusTracker.Combine([ClaudeStatus.None, ClaudeStatus.Attention]));
         Assert.Equal(ClaudeStatus.None, ClaudeStatusTracker.Combine([]));
+    }
+
+    // ── review fixes: interrupts, API errors, notification types, resets ──
+
+    [Fact]
+    public void Interrupt_ends_main_work_without_completion()
+    {
+        var t = new ClaudeStatusTracker();
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("Interrupt"));
+        Assert.Equal(ClaudeStatus.None, t.Status);
+        Assert.False(t.LastChangeWasCompletion);
+    }
+
+    [Fact]
+    public void Interrupt_drops_subagents_cancelled_with_the_turn()
+    {
+        var t = new ClaudeStatusTracker();
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("SubagentStart", "a1"));
+        t.Apply(E("Interrupt"));
+        Assert.Equal(ClaudeStatus.None, t.Status);
+        Assert.Equal(0, t.RunningSubagents);
+    }
+
+    [Fact]
+    public void Stop_failure_ends_work_like_stop()
+    {
+        var t = new ClaudeStatusTracker();
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("StopFailure"));
+        Assert.Equal(ClaudeStatus.Attention, t.Status);
+        Assert.True(t.LastChangeWasCompletion);
+    }
+
+    [Theory]
+    [InlineData("idle_prompt")]
+    [InlineData("auth_success")]
+    [InlineData("agent_completed")]
+    [InlineData("elicitation_complete")]
+    public void Informational_notifications_are_not_waiting(string type)
+    {
+        var t = new ClaudeStatusTracker { IsViewed = true };
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("Stop"));
+        t.Apply(E("Notification", nt: type));
+        Assert.False(t.WaitingForPermission);
+        Assert.Equal(ClaudeStatus.None, t.Status);
+    }
+
+    [Theory]
+    [InlineData("permission_prompt")]
+    [InlineData("elicitation_dialog")]
+    [InlineData(null)]
+    public void Question_notifications_are_waiting(string? type)
+    {
+        var t = new ClaudeStatusTracker();
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("Notification", nt: type));
+        Assert.True(t.WaitingForPermission);
+        Assert.Equal(ClaudeStatus.Attention, t.Status);
+    }
+
+    [Fact]
+    public void Reset_is_not_a_completion()
+    {
+        var t = new ClaudeStatusTracker();
+        t.Apply(E("UserPromptSubmit"));
+        t.Reset();
+        Assert.Equal(ClaudeStatus.None, t.Status);
+        Assert.False(t.LastChangeWasCompletion);
+    }
+
+    [Fact]
+    public void Stop_is_a_completion_even_when_viewed()
+    {
+        var t = new ClaudeStatusTracker { IsViewed = true };
+        t.Apply(E("UserPromptSubmit"));
+        t.Apply(E("Stop"));
+        Assert.True(t.LastChangeWasCompletion);
     }
 }
 

@@ -7,13 +7,28 @@ namespace VibeTerminal.Core.Claude;
 /// <summary>Adds/removes Vibe Terminal's hook entries in Claude Code's settings.json, leaving everything else intact.</summary>
 public static class ClaudeHooksInstaller
 {
-    public static readonly string[] Events = ["UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Notification", "SessionEnd"];
+    public static readonly string[] Events =
+        ["UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"];
     private const string Marker = "VibeTerminal.Hook";
 
     public static string DefaultSettingsPath { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "settings.json");
 
-    public static string CommandFor(string hookExePath) => "\"" + hookExePath.Replace('\\', '/') + "\"";
+    /// <summary>
+    /// Exec form (<c>args</c> set): Claude Code starts the exe directly, with no shell — no quoting rules, no Git Bash
+    /// start-up, and no PowerShell fallback that would just print a quoted path. Forward slashes keep the path valid even
+    /// for an older Claude Code that ignores <c>args</c> and hands the command to a shell.
+    /// </summary>
+    public static string CommandFor(string hookExePath) => hookExePath.Replace('\\', '/');
+
+    private static readonly string[] HookArgs = ["hook"];
+
+    private static JsonObject HookEntry(string hookExePath) => new()
+    {
+        ["type"] = "command",
+        ["command"] = CommandFor(hookExePath),
+        ["args"] = new JsonArray(HookArgs.Select(a => (JsonNode?)a).ToArray()),
+    };
 
     public static string Install(string settingsPath, string hookExePath, DateTime now)
     {
@@ -33,7 +48,7 @@ public static class ClaudeHooksInstaller
             RemoveOurs(arr);
             arr.Add(new JsonObject
             {
-                ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = CommandFor(hookExePath) }),
+                ["hooks"] = new JsonArray(HookEntry(hookExePath)),
             });
         }
         Write(settingsPath, root);
@@ -54,18 +69,31 @@ public static class ClaudeHooksInstaller
         Write(settingsPath, root);
     }
 
+    /// <summary>True when every event has our current hook. Never throws: an odd or locked settings.json reads as "not installed".</summary>
     public static bool IsInstalled(string settingsPath, string hookExePath)
     {
-        if (!File.Exists(settingsPath)) return false;
-        JsonObject root;
-        try { root = ReadRoot(settingsPath); } catch (JsonException) { return false; }
-        var cmd = CommandFor(hookExePath);
-        return Events.All(ev => (root["hooks"]?[ev] as JsonArray ?? [])
-            .Any(g => Commands(g).Any(c => string.Equals(c, cmd, StringComparison.OrdinalIgnoreCase))));
+        try
+        {
+            if (!File.Exists(settingsPath)) return false;
+            var root = ReadRoot(settingsPath);
+            if (root["hooks"] is not JsonObject hooks) return false;
+            var cmd = CommandFor(hookExePath);
+            return Events.All(ev => (hooks[ev] as JsonArray ?? []).Any(g => Hooks(g).Any(h =>
+                string.Equals(StringOf(h, "command"), cmd, StringComparison.OrdinalIgnoreCase) && h["args"] is JsonArray)));
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
-    private static IEnumerable<string> Commands(JsonNode? group) =>
-        (group?["hooks"] as JsonArray ?? []).Select(h => h?["command"]?.GetValueKind() == JsonValueKind.String ? (string)h["command"]! : "");
+    private static IEnumerable<JsonObject> Hooks(JsonNode? group) =>
+        (group as JsonObject)?["hooks"] is JsonArray arr ? arr.OfType<JsonObject>() : [];
+
+    private static string StringOf(JsonObject o, string name) =>
+        o[name] is JsonValue v && v.GetValueKind() == JsonValueKind.String ? (string)v! : "";
+
+    private static IEnumerable<string> Commands(JsonNode? group) => Hooks(group).Select(h => StringOf(h, "command"));
 
     private static void RemoveOurs(JsonArray arr)
     {
