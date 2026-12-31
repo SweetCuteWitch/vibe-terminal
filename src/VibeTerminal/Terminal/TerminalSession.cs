@@ -47,6 +47,7 @@ public sealed class TerminalSession : Observable, IDisposable
     public ClaudeStatus Status => Claude.Status;
     public ConPtySession? Pty => _connection.Session;
     public bool BracketedPaste => _bracketedPaste;
+    public (int Rows, int Columns) PtySize => _connection.Size;
 
     public int Number { get => _number; set { if (Set(ref _number, value)) Raise(nameof(Title)); } }
     public string Title => $"{Number}: {ShellName}";

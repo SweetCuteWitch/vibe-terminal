@@ -18,6 +18,8 @@ public partial class MainWindow
         var demo = Environment.GetEnvironmentVariable("VIBE_TERMINAL_DEMO");
         if (demo == "leak" && _tabs.Count > 0) { RunLeakDemo(); return; }
         if (demo == "restart" && _tabs.Count > 0) { RunRestartDemo(); return; }
+        if (demo == "size" && _tabs.Count > 0) { RunSizeDemo(); return; }
+        if (demo == "claude" && _tabs.Count > 0) { RunClaudeResizeDemo(); return; }
         if (demo != "1" || _tabs.Count == 0) return;
         var s = _tabs[0].Terminals.FirstOrDefault();
         if (s == null) return;
@@ -88,6 +90,87 @@ public partial class MainWindow
         PostMessageW(hwnd, 0x0101 /* WM_KEYUP */, 0x0D, unchecked((IntPtr)0xC01C0001));
         await Task.Delay(3000);
         DemoLog($"restarted: {s.Pty is { HasExited: false } p && p.ProcessId != before}");
+        DemoLog("done");
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+
+    private async void RunSizeDemo()
+    {
+        var tab = _tabs[0];
+        Activate(tab);
+        var s = tab.ActiveTerminal!;
+        await Task.Delay(2000);
+        var heights = (Environment.GetEnvironmentVariable("VIBE_TERMINAL_DEMO_HEIGHTS") ?? "620,633,647,701,715").Split(',').Select(double.Parse);
+        int step = 0;
+        foreach (var h in heights)
+        {
+            WindowState = System.Windows.WindowState.Normal;
+            Left = 100; Top = 50; Width = 1000; Height = h;
+            await Task.Delay(1500);
+            s.Pty?.Write("cls; 1..120 | % { \"line $_\" }; 'ROWS=' + $Host.UI.RawUI.WindowSize.Height\r");
+            await Task.Delay(2500);
+            var c = TerminalViews.ContainerOf(s.Control)!;
+            GetWindowRect(c.Handle, out var hw);
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+            var hostTop = TerminalHost.PointToScreen(new System.Windows.Point(0, 0));
+            var hostBottom = TerminalHost.PointToScreen(new System.Windows.Point(0, TerminalHost.ActualHeight));
+            var statusTop = StatusBar.PointToScreen(new System.Windows.Point(0, 0));
+            var (rows, cols) = s.PtySize;
+            DemoLog($"step {step} H={h}: hwnd y={hw.T}..{hw.B} (h={hw.B - hw.T}) host y={hostTop.Y:F1}..{hostBottom.Y:F1} status top={statusTop.Y:F1} pty rows={rows} cols={cols} cell={(hw.B - hw.T) / (double)rows:F2} dpi={dpi.DpiScaleY}");
+            DemoLog($"ready {step}");
+            await Task.Delay(3000);
+            step++;
+        }
+        DemoLog("done");
+    }
+
+    // Starts claude (no prompt is sent) and walks the window through sizes: "W x H" steps, "tab" = switch away and back.
+    private async void RunClaudeResizeDemo()
+    {
+        var tab = _tabs[0];
+        Activate(tab);
+        var s = tab.ActiveTerminal!;
+        WindowState = System.Windows.WindowState.Normal;
+        Left = 100; Top = 50; Width = 1000; Height = 650;
+        await Task.Delay(1500);
+        s.Pty?.Write((Environment.GetEnvironmentVariable("VIBE_TERMINAL_DEMO_CMD") ?? "claude") + "\r");
+        await Task.Delay(9000);
+        int step = 0;
+        DemoLog($"step {step} start rows={s.PtySize.Rows}"); DemoLog($"ready {step++}"); await Task.Delay(2500);
+        foreach (var item in (Environment.GetEnvironmentVariable("VIBE_TERMINAL_DEMO_STEPS") ?? "1000x560,1000x700,900x600,drag,tab").Split(','))
+        {
+            if (item == "tab")
+            {
+                Activate(_tabs[1]);
+                Width = 1000; Height = 520;
+                await Task.Delay(1000);
+                Activate(tab);
+            }
+            else if (item == "drag")
+            {
+                for (int h = 600; h <= 720; h += 6) { Height = h; await Task.Delay(16); }
+            }
+            else if (item == "user") { WindowState = System.Windows.WindowState.Normal; Left = 263.3333333333333; Top = 149.33333333333331; Width = 1180; Height = 720; }
+            else if (item == "max") WindowState = System.Windows.WindowState.Maximized;
+            else if (item == "restore") WindowState = System.Windows.WindowState.Normal;
+            else
+            {
+                var wh = item.Split('x');
+                Width = double.Parse(wh[0], System.Globalization.CultureInfo.InvariantCulture); Height = double.Parse(wh[1], System.Globalization.CultureInfo.InvariantCulture);
+            }
+            await Task.Delay(2500);
+            var c = TerminalViews.ContainerOf(s.Control)!;
+            GetWindowRect(c.Handle, out var hw);
+            var hostTop = TerminalHost.PointToScreen(new System.Windows.Point(0, 0));
+            var hostBottom = TerminalHost.PointToScreen(new System.Windows.Point(0, TerminalHost.ActualHeight));
+            DemoLog($"step {step} {item} rows={s.PtySize.Rows} cols={s.PtySize.Columns} hwnd y={hw.T}..{hw.B} x={hw.L}..{hw.R} host y={hostTop.Y:F2}..{hostBottom.Y:F2} x={hostTop.X:F2}");
+            DemoLog($"ready {step++}");
+            await Task.Delay(2500);
+        }
+        s.Pty?.Write("\x03\x03");
+        await Task.Delay(1500);
         DemoLog("done");
     }
 }

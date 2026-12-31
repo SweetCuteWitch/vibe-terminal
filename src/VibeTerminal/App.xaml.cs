@@ -22,11 +22,16 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _mutex = new Mutex(true, MutexName, out bool createdNew);
+        // A run with its own data folder (VIBE_TERMINAL_DATA_DIR, used by tests) is a separate instance.
+        var dataDirForMutex = Environment.GetEnvironmentVariable("VIBE_TERMINAL_DATA_DIR");
+        var mutexName = string.IsNullOrEmpty(dataDirForMutex)
+            ? MutexName
+            : MutexName + "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(dataDirForMutex.ToLowerInvariant())))[..16];
+        _mutex = new Mutex(true, mutexName, out bool createdNew);
         _ownsMutex = createdNew;
         if (!createdNew)
         {
-            var h = FindWindowW(null, WindowTitle);
+            var h = string.IsNullOrEmpty(dataDirForMutex) ? FindWindowW(null, WindowTitle) : IntPtr.Zero;
             if (h != IntPtr.Zero)
             {
                 if (IsIconic(h)) ShowWindow(h, 9 /* SW_RESTORE */);

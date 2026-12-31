@@ -26,6 +26,8 @@ public sealed class ConPtyConnection : ITerminalConnection
     public Func<string, bool>? InputFilter { get; set; }
 
     public ConPtySession? Session { get; private set; }
+    /// <summary>Size last reported to the shell by the terminal control.</summary>
+    public (int Rows, int Columns) Size => (_rows, _cols);
 
     public event EventHandler<TerminalOutputEventArgs>? TerminalOutput;
     /// <summary>Raw output copy for observers (activity tracking). Background thread.</summary>
