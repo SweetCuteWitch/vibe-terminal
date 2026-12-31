@@ -20,6 +20,7 @@ public partial class MainWindow
         if (demo == "restart" && _tabs.Count > 0) { RunRestartDemo(); return; }
         if (demo == "size" && _tabs.Count > 0) { RunSizeDemo(); return; }
         if (demo == "claude" && _tabs.Count > 0) { RunClaudeResizeDemo(); return; }
+        if (demo == "newterm" && _tabs.Count > 0) { RunNewTerminalSizeDemo(); return; }
         if (demo != "1" || _tabs.Count == 0) return;
         var s = _tabs[0].Terminals.FirstOrDefault();
         if (s == null) return;
@@ -171,6 +172,31 @@ public partial class MainWindow
         }
         s.Pty?.Write("\x03\x03");
         await Task.Delay(1500);
+        DemoLog("done");
+    }
+
+    // A terminal opened into an already laid-out, non-maximized window must tell the shell its real size
+    // (not ConPTY's 120x30 default), also after a shell restart.
+    private async void RunNewTerminalSizeDemo()
+    {
+        WindowState = System.Windows.WindowState.Normal;
+        Left = 263.3333333333333; Top = 149.33333333333331; Width = 1180; Height = 720;
+        Activate(_tabs[0]);
+        await Task.Delay(2000);
+        void Check(string what, TerminalSession t) =>
+            DemoLog($"{what}: pty={t.PtySize.Rows}x{t.PtySize.Columns} view={t.Control.Rows}x{t.Control.Columns} " +
+                    (t.PtySize == (t.Control.Rows, t.Control.Columns) && t.Control.Rows > 0 ? "OK" : "MISMATCH"));
+        NewTerminal();
+        await Task.Delay(2000);
+        var s = _tabs[0].ActiveTerminal!;
+        Check("new terminal", s);
+        s.Restart();
+        await Task.Delay(2000);
+        Check("restarted", s);
+        Activate(_tabs[1]);
+        NewTerminal();
+        await Task.Delay(2000);
+        Check("new terminal in other project", _tabs[1].ActiveTerminal!);
         DemoLog("done");
     }
 }

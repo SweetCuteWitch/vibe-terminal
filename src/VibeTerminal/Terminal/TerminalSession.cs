@@ -62,7 +62,16 @@ public sealed class TerminalSession : Observable, IDisposable
         if (_initialized) return;
         _initialized = true;
         Control.SetTheme(TerminalThemes.Campbell, TerminalThemes.ResolveFont(), TerminalThemes.FontSize, TerminalThemes.Background);
-        Control.Connection = _connection;
+        Attach(_connection);
+    }
+
+    // The control reports its size to the connection only when its window moves or resizes. A terminal opened
+    // into a window that is already laid out (or a restarted shell) would otherwise start at ConPTY's 120x30
+    // default and Claude's UI would be drawn for the wrong width and height.
+    private void Attach(ConPtyConnection connection)
+    {
+        if (Control.Rows > 0 && Control.Columns > 0) connection.Resize((uint)Control.Rows, (uint)Control.Columns);
+        Control.Connection = connection;
     }
 
     private ConPtyConnection CreateConnection()
@@ -119,7 +128,7 @@ public sealed class TerminalSession : Observable, IDisposable
         _connection.Echo("\x1b[2J\x1b[3J\x1b[H");
         _connection.Close();
         _connection = CreateConnection();
-        Control.Connection = _connection;
+        Attach(_connection);
     }
 
     /// <summary>Sends text to the shell as a paste.</summary>
